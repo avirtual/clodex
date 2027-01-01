@@ -560,6 +560,42 @@ test('deploy fargate: --assign-public-ip rejects a non-ENABLED/DISABLED value', 
   assert.match(stderr, /--assign-public-ip must be ENABLED or DISABLED/);
 });
 
+const disableWirescope = (argv) => argv.filter((a) => a.startsWith('DisableWirescope'));
+
+test('fargateParamOverrides: DisableWirescope is false for on, true for off, and left out for neither', () => {
+  const base = { stackName: 's', useBedrock: true, assignPublicIp: 'DISABLED', persistent: true };
+  assert.deepStrictEqual(D.fargateParamOverrides({ ...base, wirescopeOn: true }),
+    ['ClusterName=s', 'Persistent=true', 'UseBedrock=true', 'DisableWirescope=false', 'AssignPublicIp=DISABLED']);
+  assert.deepStrictEqual(D.fargateParamOverrides({ ...base, noWirescope: true }),
+    ['ClusterName=s', 'Persistent=true', 'UseBedrock=true', 'DisableWirescope=true', 'AssignPublicIp=DISABLED']);
+  assert.deepStrictEqual(D.fargateParamOverrides(base),
+    ['ClusterName=s', 'Persistent=true', 'UseBedrock=true', 'AssignPublicIp=DISABLED']);
+});
+
+test('deploy fargate --wirescope: DisableWirescope=false is in the aws argv; no flag sends none', async () => {
+  const rec = {};
+  const io = { execFn: fakeAws(rec), probeFargate: async () => ({ app: 'clodex' }) };
+  const deployCall = () => rec.calls.find((c) => c.includes('cloudformation') && c.includes('deploy'));
+  const on = await cli(['deploy', 'node', 's', '--fargate', '--wirescope', '--no-ctx'], io);
+  assert.strictEqual(on.code, 0, on.stderr);
+  assert.deepStrictEqual(disableWirescope(deployCall()), ['DisableWirescope=false']);
+  rec.calls.length = 0;
+  await cli(['deploy', 'node', 's', '--fargate', '--no-ctx'], io);
+  assert.ok(deployCall().includes('ClusterName=s'), 'ENTER: the flagless run deployed');
+  assert.deepStrictEqual(disableWirescope(deployCall()), []);
+});
+
+test('deploy fargate --wirescope --no-wirescope: refused with exit 2 naming both flags, before any AWS call', async () => {
+  const rec = {};
+  const io = { execFn: fakeAws(rec), probeFargate: async () => ({ app: 'clodex' }) };
+  const both = await cli(['deploy', 'node', 's', '--fargate', '--wirescope', '--no-wirescope', '--no-ctx'], io);
+  assert.deepStrictEqual([both.code, rec.calls], [2, []]);
+  assert.ok(both.stderr.includes('--wirescope and --no-wirescope are opposites; give one of them'), both.stderr);
+  const one = await cli(['deploy', 'node', 's', '--fargate', '--no-wirescope', '--no-ctx'], io);
+  assert.strictEqual(one.code, 0, one.stderr);
+  assert.ok(rec.calls.length > 0, 'control: the recorder sees the run without the conflict');
+});
+
 // ── default-VPC networking auto-detect (T53) ─────────────────────────────────
 
 // pure builders + posture gate

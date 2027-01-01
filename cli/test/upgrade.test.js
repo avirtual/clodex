@@ -856,6 +856,58 @@ test('ssm: --tag is refused rather than silently ignored', async () => {
     'accepting a version flag the flavor cannot honor would let an operator believe they pinned a version that was never applied');
 });
 
+test('ssh: upgrade --wirescope sends CLODEX_NO_WIRESCOPE=0 in the deploy preamble', async () => {
+  let stdin = '';
+  const { code, stderr } = await cli(['upgrade', 'node', 'box', '--wirescope'], {
+    contextsFile: tmpCtxFile(SSH_CTX()), probeVersion: reports('4.5.0'),
+    spawnFn: () => { const child = installerSsh(); child.stdin.write = (s) => { stdin += s; }; return child; },
+    probeHello: async () => ({ app: 'clodex', host: 'box', version: '4.6.0' }),
+  });
+  assert.strictEqual(code, 0, stderr);
+  assert.match(stdin.split('\n')[0], /^export PORT=.* CLODEX_NO_WIRESCOPE='0'$/);
+});
+
+test('fargate: upgrade --wirescope sends DisableWirescope=false', async () => {
+  const rec = {};
+  const { code, stderr } = await cli(['upgrade', 'node', 'clodex-node', '--wirescope'], {
+    contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params: PRIOR_PARAMS }),
+    probeVersion: reports('1.0.0'), probeFargate: async () => ({ app: 'clodex', version: U.refVersion(U.fargatePinnedImage()) }), sleepFn: async () => {},
+  });
+  assert.strictEqual(code, 0, stderr);
+  assert.deepStrictEqual(rec.deployArgs.filter((a) => a.startsWith('DisableWirescope')), ['DisableWirescope=false']);
+});
+
+test('ssh: upgrade --wirescope --no-wirescope is refused with exit 2 before the node is asked or ssh runs', async () => {
+  const ran = [];
+  const io = () => ({
+    contextsFile: tmpCtxFile(SSH_CTX()),
+    probeVersion: async () => { ran.push('probe'); return '4.5.0'; },
+    probeActivity: async () => { ran.push('activity'); return { ok: true, enabled: false, snapshot: null }; },
+    spawnFn: () => { ran.push('ssh'); return installerSsh(); },
+    probeHello: async () => ({ app: 'clodex', host: 'box', version: '4.6.0' }),
+  });
+  const both = await cli(['upgrade', 'node', 'box', '--wirescope', '--no-wirescope'], io());
+  assert.deepStrictEqual([both.code, ran], [2, []]);
+  assert.ok(both.stderr.includes('--wirescope and --no-wirescope are opposites; give one of them'), both.stderr);
+  const one = await cli(['upgrade', 'node', 'box', '--no-wirescope'], io());
+  assert.deepStrictEqual([one.code, ran], [0, ['probe', 'activity', 'ssh']], 'control: the recorder sees the run without the conflict');
+});
+
+test('docker: upgrade keeps its refusal text with --wirescope, alone or with --no-wirescope', async () => {
+  const refusal = async (extra) => {
+    const { code, stderr } = await cli(['upgrade', 'node', 'edge', ...extra], {
+      contextsFile: tmpCtxFile({ edge: { ssh: 'user@box', deploy: { flavor: 'docker', container: 'clodexctl-edge', dockerHost: 'ssh://user@box' } } }),
+      probeVersion: reports('4.5.0'),
+    });
+    assert.strictEqual(code, 2);
+    return stderr;
+  };
+  const plain = await refusal([]);
+  assert.match(plain, /context "edge" is a docker node, and upgrade deliberately does NOT handle that flavor/, 'ENTER: the docker refusal');
+  assert.strictEqual(await refusal(['--wirescope']), plain);
+  assert.strictEqual(await refusal(['--wirescope', '--no-wirescope']), plain);
+});
+
 const shipped = async () => ({ app: 'clodex', version: U.helmPinnedTag() });
 const busyNode = (snapshot) => async () => ({ ok: true, enabled: true, snapshot });
 const TWO_JOBS = { running: [{ id: 'j1', team: 'other' }], waiting: [{ id: 'j2', team: 'third' }], recent: [{ id: 'j0' }] };

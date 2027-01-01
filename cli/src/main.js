@@ -25,7 +25,7 @@ const { parse } = require('./args');
 
 // Parser option spec shared by all verbs (a verb ignores flags it doesn't use).
 const PARSE_OPTS = {
-  booleans: ['force', 'cut-jobs', 'fresh', 'fork', 'restart', 'detail', 'verbose', 'dry-run', 'no-enter', 'raw', 'wait', 'pty', 'no-ctx', 'keep-ctx', 'keep-data', 'drop-unmounted', 'no-wirescope', 'use-bedrock', 'follow', 'read-only', 'no-open', 'probe-http', 'force-conflicts', 'all-workspaces', 'docker', 'helm', 'fargate', 'current', 'import', 'test', 'versions', 'help', 'version', 'timestamps', 'replace', 'stderr', 'no-box-args', 'read-wire-token'],
+  booleans: ['force', 'cut-jobs', 'fresh', 'fork', 'restart', 'detail', 'verbose', 'dry-run', 'no-enter', 'raw', 'wait', 'pty', 'no-ctx', 'keep-ctx', 'keep-data', 'drop-unmounted', 'no-wirescope', 'wirescope', 'use-bedrock', 'follow', 'read-only', 'no-open', 'probe-http', 'force-conflicts', 'all-workspaces', 'docker', 'helm', 'fargate', 'current', 'import', 'test', 'versions', 'help', 'version', 'timestamps', 'replace', 'stderr', 'no-box-args', 'read-wire-token'],
   multi: ['arg', 'ssh-opt', 'volume', 'env', 'set', 'values', 'param', 'box-arg'],
   greedy: ['tunnel'],
   aliases: { h: 'help', V: 'version', f: 'follow', o: 'output', n: 'workspace', A: 'all-workspaces', q: 'query', 'remote-port': 'remotePort' },
@@ -403,6 +403,7 @@ async function dispatchDeploy(rest, flags, printer, io) {
   if (chosen.length === 0) throw new CliError(EXIT.USAGE, `deploy node ${name} needs exactly one flavor (${DEPLOY_FLAVOR_USAGE})`);
   if (chosen.length > 1) throw new CliError(EXIT.USAGE, `deploy node ${name}: ${chosen.map((f) => `--${f.flag}`).join(' and ')} are mutually exclusive — pass exactly one (${DEPLOY_FLAVOR_USAGE})`);
   D.readWebPage(flags, chosen[0].flag);
+  D.readWirescope(flags);
   const wireGate = D.readWireGate(flags, chosen[0].flag);
   const noEnroll = D.noEnroll(io);
   if (noEnroll && wireGate === 'enroll') throw new CliError(EXIT.USAGE, "--wire-gate enroll is refused: CLODEX_DEPLOY_NO_ENROLL is set, so this run may not read a node's wire token into a context; nothing was run");

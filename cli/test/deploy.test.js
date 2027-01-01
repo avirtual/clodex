@@ -14,7 +14,8 @@ const { EventEmitter } = require('node:events');
 const D = require('../src/deploy');
 const { startsWithPin } = require('../src/ssh-pin');
 const { CliError, EXIT } = require('../src/errors');
-const { run } = require('../src/main');
+const { run, PARSE_OPTS } = require('../src/main');
+const { parse } = require('../src/args');
 const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 const { captureFakes, CAPTURE_CALLS, FIRST_LINE, FIRST_EVENT, NO_WORDS_LINE } = require('./fixtures/ssh-capture');
 
@@ -326,6 +327,68 @@ test('deploy --no-wirescope: CLODEX_NO_WIRESCOPE=1 rides the stdin preamble; abs
     probeHello: async () => ({ app: 'clodex', host: 'box' }),
   });
   assert.doesNotMatch(rec2.stdin.split('\n')[0], /CLODEX_NO_WIRESCOPE/);
+});
+
+const WIRESCOPE_CONFLICT = '--wirescope and --no-wirescope are opposites; give one of them';
+
+test('buildPreamble: wirescopeOn adds CLODEX_NO_WIRESCOPE=0; neither adds nothing; noWirescope still adds 1', () => {
+  const base = { port: 7900, repo: 'r', branch: 'm' };
+  assert.strictEqual(D.buildPreamble({ ...base, wirescopeOn: true }), "export PORT='7900' REPO_URL='r' BRANCH='m' CLODEX_NO_WIRESCOPE='0'\n");
+  assert.strictEqual(D.buildPreamble(base), "export PORT='7900' REPO_URL='r' BRANCH='m'\n");
+  assert.strictEqual(D.buildPreamble({ ...base, noWirescope: true }), "export PORT='7900' REPO_URL='r' BRANCH='m' CLODEX_NO_WIRESCOPE='1'\n");
+});
+
+test('deploy --wirescope: CLODEX_NO_WIRESCOPE=0 rides the stdin preamble, and the dry run names it', async () => {
+  const rec = {};
+  const { code, stderr } = await cli(['deploy', 'node', 'x', '--ssh', 'user@box', '--wirescope', '--no-ctx'], {
+    spawnFn: fakeSsh(rec, { lines: HAPPY }),
+    probeHello: async () => ({ app: 'clodex', host: 'box' }),
+  });
+  assert.strictEqual(code, 0, stderr);
+  assert.match(rec.stdin.split('\n')[0], /^export PORT=.* CLODEX_NO_WIRESCOPE='0'$/);
+  const plan = await cli(['deploy', 'node', 'x', '--ssh', 'user@box', '--wirescope', '--no-ctx', '--dry-run']);
+  assert.match(plan.stdout, /^ {2}wirescope asked for with --wirescope \(CLODEX_NO_WIRESCOPE=0 to the installer\)$/m);
+  const silent = await cli(['deploy', 'node', 'x', '--ssh', 'user@box', '--no-ctx', '--dry-run']);
+  assert.match(silent.stdout, /would deploy to user@box/, 'ENTER: the flagless plan printed');
+  assert.doesNotMatch(silent.stdout, /^ {2}wirescope/m);
+});
+
+test('readWirescope: off, on, or null when neither flag is typed', () => {
+  assert.strictEqual(D.readWirescope({ 'no-wirescope': true }), 'off');
+  assert.strictEqual(D.readWirescope({ wirescope: true }), 'on');
+  assert.strictEqual(D.readWirescope({}), null);
+});
+
+test('deploy --wirescope --no-wirescope: refused with exit 2 naming both flags, and no ssh process starts', async () => {
+  const thrown = (() => { try { return D.readWirescope({ wirescope: true, 'no-wirescope': true }); } catch (e) { return e; } })();
+  assert.ok(thrown instanceof CliError, 'the shared function throws');
+  assert.deepStrictEqual([thrown.exitCode, thrown.message], [2, WIRESCOPE_CONFLICT]);
+  const spawns = [];
+  const io = {
+    spawnFn: (cmd, args) => { spawns.push(cmd); return fakeSsh({}, { lines: HAPPY })(cmd, args); },
+    probeHello: async () => ({ app: 'clodex', host: 'box' }),
+  };
+  const both = await cli(['deploy', 'node', 'x', '--ssh', 'user@box', '--wirescope', '--no-wirescope', '--no-ctx'], io);
+  assert.deepStrictEqual([both.code, spawns], [2, []]);
+  assert.ok(both.stderr.includes(WIRESCOPE_CONFLICT), both.stderr);
+  const one = await cli(['deploy', 'node', 'x', '--ssh', 'user@box', '--no-wirescope', '--no-ctx'], io);
+  assert.deepStrictEqual([one.code, spawns], [0, ['ssh']], 'control: the recorder sees the run without the conflict');
+});
+
+test('--wirescope is a boolean on deploy and upgrade: a plain word after it stays a positional', async () => {
+  assert.deepStrictEqual(parse(['upgrade', 'node', '--wirescope', 'box'], PARSE_OPTS), { _: ['upgrade', 'node', 'box'], wirescope: true });
+  const { code, stdout, stderr } = await cli(['deploy', 'node', '--wirescope', 'x', '--ssh', 'user@box', '--dry-run', '-o', 'json']);
+  assert.strictEqual(code, 0, stderr);
+  assert.strictEqual(JSON.parse(stdout).ctxName, 'x');
+});
+
+test('installer: only 1, true, yes and on are read as the wirescope off switch, in both script copies', () => {
+  const root = path.join(__dirname, '..', '..');
+  for (const copy of [['cli', 'deploy', 'clodex-deploy.sh'], ['peering', 'clodex-deploy.sh']]) {
+    const lines = fs.readFileSync(path.join(root, ...copy), 'utf8').split('\n');
+    assert.deepStrictEqual(lines.filter((l) => !l.startsWith('#') && l.includes('CLODEX_NO_WIRESCOPE')),
+      ['case "${CLODEX_NO_WIRESCOPE:-}" in 1|true|yes|on) WIRESCOPE_OFF=1;; esac'], copy.join('/'));
+  }
 });
 
 test('deploy --claude-token-file --dry-run: notes the token by presence only, redacted', async () => {

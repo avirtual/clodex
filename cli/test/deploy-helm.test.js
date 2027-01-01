@@ -92,6 +92,23 @@ test('deploy helm --no-wirescope: warned as ignored (chart value is the route), 
   assert.match(stdout, /--no-wirescope is ignored by the helm flavor — use --set wirescope\.enabled=false/);
 });
 
+test('deploy helm --wirescope: the ignored line names the chart value, and the helm argv is the same as without it', async () => {
+  const helmArgvOf = async (extra) => {
+    const rec = {};
+    const { code, stdout, stderr } = await cli(['deploy', 'node', 'n', '--helm', '--no-ctx', ...extra], {
+      execFn: fakeK8s(rec), probeHelm: async () => ({ app: 'clodex' }),
+    });
+    assert.strictEqual(code, 0, stderr);
+    return { stdout, argv: rec.helmArgs.map((a) => a.replace(/^(secrets\.wireToken)=.*$/, '$1=FILE')) };
+  };
+  const on = await helmArgvOf(['--wirescope']);
+  const plain = await helmArgvOf([]);
+  assert.match(on.stdout, /^ {2}--wirescope is ignored by the helm flavor — use --set wirescope\.enabled=true \(the chart value\)$/m);
+  assert.doesNotMatch(plain.stdout, /wirescope is ignored/);
+  assert.strictEqual(plain.argv[0], 'upgrade', 'ENTER: helm upgrade ran');
+  assert.deepStrictEqual(on.argv, plain.argv);
+});
+
 test('chart: wirescope.enabled value (T49) — default true; false renders CLODEX_WIRESCOPE=off in the pod env', () => {
   // No helm-template harness in this suite — string assertions on the chart
   // files (the spec's fallback): the value exists with a true default, and the

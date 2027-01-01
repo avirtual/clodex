@@ -176,6 +176,21 @@ test('deploy docker --no-wirescope: -e CLODEX_WIRESCOPE=off rides the run argv',
   assert.match(rec.args.join(' '), /-e CLODEX_WIRESCOPE=off/);
 });
 
+test('deploy docker --wirescope: refused with exit 2 before any docker process starts', async () => {
+  const spawns = [];
+  const io = {
+    spawnFn: (cmd, args, opts) => { spawns.push(cmd); return fakeDocker({})(cmd, args, opts); },
+    pollHello: async () => ({ ok: true, hello: { app: 'clodex' } }),
+  };
+  const { code, stdout, stderr } = await cli(['deploy', 'node', 'n', '--docker', '--wirescope', '--no-ctx'], io);
+  assert.deepStrictEqual([code, stdout, spawns], [2, '', []]);
+  assert.ok(stderr.includes('--wirescope does not apply to --docker: every docker deploy starts a new container and keeps no wirescope choice from an earlier one, and without --no-wirescope this CLI adds no wirescope variable; for no off switch from this CLI, leave --no-wirescope out'), stderr);
+  assert.doesNotMatch(stderr, /\bon\b/i);
+  const plain = await cli(['deploy', 'node', 'n', '--docker', '--no-ctx'], io);
+  assert.strictEqual(plain.code, 0, plain.stderr);
+  assert.ok(spawns.includes('docker'), 'control: the recorder sees the run without the flag');
+});
+
 test('deploy docker --tag/--image/--port/--volume: argv + non-default url', async () => {
   const rec = {};
   const contextsFile = tmpCtxFile();
