@@ -56,6 +56,7 @@ const WIRE_MARKER_WORDS = {
   'wire-token': ['created', 'rotated', 'kept', 'declined', 'other', 'none'],
   'wire-gate': ['gated', 'open', 'stopped', 'open-not-stopped'],
 };
+const WIRESCOPE_OFF_WORDS = ['kept', 'asked', 'removal-asked', 'none'];
 
 function shSingleQuote(v) {
   return `'${String(v == null ? '' : v).replace(/'/g, `'\\''`)}'`;
@@ -154,6 +155,10 @@ function parseMarker(rawLine) {
     case 'wire-gate': {
       const state = rest.trim();
       return WIRE_MARKER_WORDS[m[1]].includes(state) ? { type: m[1], state } : { type: 'log', text: line };
+    }
+    case 'wirescope-off': {
+      const state = rest.trim();
+      return WIRESCOPE_OFF_WORDS.includes(state) ? { type: 'wirescope-off', state } : { type: 'log', text: line };
     }
     default: return { type: 'log', text: line };
   }
@@ -504,6 +509,7 @@ async function deploySsh({ printer, flags, args, io = {}, wireGate: askedGate = 
         case 'web-socket': printer.line(`  web page socket: ${ev.path}`); break;
         case 'wire-token':
         case 'wire-gate': break;
+        case 'wirescope-off': break;
         default: if (ev.text) printer.line(`  ${ev.text}`); break;
       }
     }
@@ -1569,6 +1575,7 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
       case 'ok': printer.line(`  ${ev.name} ok`); break;
       case 'fail': printer.line(`  ${ev.name} FAILED${ev.reason ? ` — ${ev.reason}` : ''}`); break;
       case 'done': break;
+      case 'wirescope-off': break;
       default: if (ev.text) printer.line(`  ${ev.text}`); break;
     }
   };
@@ -1664,7 +1671,11 @@ async function deploySsmVerb({ printer, flags, args, io = {} }) {
         ? `remote install was cancelled on ${target} (SSM command ${commandId})${tokenSaved ? tokenHint : ''}`
         : `remote install failed on ${target} (SSM command ${commandId})${tokenSaved ? tokenHint : ''}`;
     const tail = [result.stdout, result.stderr].filter(Boolean).join('\n')
-      .split('\n').filter((l) => { const ev = parseMarker(l); return ev.type !== 'web-socket' || validSocketPath(ev.path); })
+      .split('\n').filter((l) => {
+        const ev = parseMarker(l);
+        if (ev.type === 'wirescope-off') return json;
+        return ev.type !== 'web-socket' || validSocketPath(ev.path);
+      })
       .join('\n').trim();
     if (json) emit({ type: 'error', reason: 'command-failed', status: result.status, responseCode: result.responseCode, output: tail, tokenSaved });
     else if (tail) printer.line(tail.replace(/^/gm, '  '));

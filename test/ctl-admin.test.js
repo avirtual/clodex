@@ -1051,3 +1051,66 @@ test('the CLI emits reverts under the type this command renders', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'cli', 'src', 'upgrade.js'), 'utf8');
   assert.ok(src.includes("emit({ type: 'reverts', text: r })"));
 });
+
+const WIRESCOPE_OFF_ROWS = [
+  ['kept', "wirescope off switch: this host already holds it and no flag was given, so it stays; --wirescope, the owner's flag from a terminal, removes it"],
+  ['asked', "wirescope off switch: asked for with --no-wirescope, to be written in the service step; --wirescope, the owner's flag from a terminal, removes it"],
+  ['removal-asked', "wirescope off switch: its removal was asked for with --wirescope, the owner's flag from a terminal; a file this host holds is to be removed in the service step"],
+  ['none', 'wirescope off switch: this host holds none and no flag was given, so none is added'],
+];
+
+for (const [state, want] of WIRESCOPE_OFF_ROWS) {
+  test(`a wirescope-off event with the state ${state} renders as its own line`, () => {
+    assert.strictEqual(A.renderMilestone({ type: 'wirescope-off', state }), want);
+  });
+}
+
+test('a wirescope-off event with a missing or unknown state renders nothing', () => {
+  assert.strictEqual(A.renderMilestone({ type: 'wirescope-off' }), null);
+  assert.strictEqual(A.renderMilestone({ type: 'wirescope-off', state: 'off-kept' }), null);
+  assert.strictEqual(A.renderMilestone({ type: 'wirescope-off', state: 'constructor' }), null);
+});
+
+test('a wirescope-off event on the stdout of a run reaches the seat as a progress line', async () => {
+  const f = fixture();
+  await f.listen();
+  try {
+    const env = {
+      ...f.env,
+      FAKE_LINES: JSON.stringify([
+        '{"type":"step","name":"preflight"}',
+        '{"type":"log","text":"::log made-up choice line"}',
+        '{"type":"wirescope-off","state":"kept"}',
+        '{"type":"ok","name":"preflight"}',
+      ]),
+    };
+    const r = await launch(env, { ctx: 'ios', verb: 'upgrade', args: '' });
+    assert.strictEqual(r.code, 0, r.err);
+    await f.waitDm((m) => !m.delivery, 'the result');
+    await until(() => (readRec(f.runs, 1) || {}).notified === true, 'notified:true');
+    const lines = f.dms.filter((m) => m.delivery === 'passive').flatMap((m) => m.body.split('\n'));
+    const from = lines.indexOf('→ preflight …');
+    assert.ok(from >= 0, `ENTER: the step line arrived: ${lines.join(' | ')}`);
+    assert.deepStrictEqual(lines.filter((l) => l.startsWith('wirescope off switch: ')), [
+      "wirescope off switch: this host already holds it and no flag was given, so it stays; --wirescope, the owner's flag from a terminal, removes it",
+    ]);
+    assert.ok(!lines.some((l) => l.includes('made-up choice line')), lines.join(' | '));
+  } finally {
+    await f.close();
+  }
+});
+
+test('the installer, the CLI and this command hold the same four wirescope-off words', () => {
+  const read = (...at) => fs.readFileSync(path.join(ROOT, ...at), 'utf8');
+  const { parseMarker } = require('../cli/src/deploy');
+  const want = ['asked', 'kept', 'none', 'removal-asked'];
+  const installer = read('cli', 'deploy', 'clodex-deploy.sh');
+  const echoed = [...installer.matchAll(/echo "::wirescope-off ([^"]*)"/g)].map((m) => m[1]);
+  assert.strictEqual(installer.split('::wirescope-off').length - 1, 4);
+  assert.deepStrictEqual(echoed.sort(), want);
+  const words = (src) => [...new Set(src.match(/[a-z]+(?:-[a-z]+)*/g))];
+  const accepted = words(read('cli', 'src', 'deploy.js')).filter((w) => parseMarker(`::wirescope-off ${w}`).type === 'wirescope-off');
+  assert.deepStrictEqual(accepted.sort(), want);
+  const rendered = words(read('scripts', 'clodex-ctl-admin.js')).filter((state) => A.renderMilestone({ type: 'wirescope-off', state }) !== null);
+  assert.deepStrictEqual(rendered.sort(), want);
+});

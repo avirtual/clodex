@@ -90,13 +90,19 @@ with the wirescope off switch. It decides in the `preflight` step, before it ins
 anything, from `CLODEX_NO_WIRESCOPE` (`1` writes the file, `0` removes it) and from
 what the host holds: with the variable unset or empty, a host that holds the file
 keeps it and a host that holds none gets none. The file changes only in the `service`
-step, so a run that stops in between leaves it as it was. `preflight` fails with
+step, so a run that stops in between leaves it as it was. Once the choice is made the
+script prints it as a `::log` line for a person and, after it, as the marker
+`::wirescope-off <word>`: `kept` (held, the variable unset or empty, so it stays),
+`asked` (to be written in the `service` step), `removal-asked` (a file the host holds
+is to be removed in the `service` step) or `none` (none held, the variable unset or
+empty, so none is added). On macOS it prints neither. `preflight` fails with
 `wirescope-choice-invalid` when the variable holds a value other than `1`, `true`,
 `yes`, `on`, `0`, `false`, `no` or `off`. It fails with
 `wirescope-dropin-unrecognized`, whether the variable is set or not, when
 `wirescope.conf` is not a plain file with exactly the script's two lines (`[Service]`
-and `Environment=CLODEX_WIRESCOPE=off`) or the node's user may not open it. `service` fails with `wirescope-dropin-write-failed` or
-`wirescope-dropin-remove-failed` when the change itself fails.
+and `Environment=CLODEX_WIRESCOPE=off`) or the node's user may not open it. `service`
+fails with `wirescope-dropin-write-failed` or `wirescope-dropin-remove-failed` when
+the change itself fails.
 
 Files do not hide a token from seats: on a containerised node every agent can read
 the node's tokens, and the container is the trust boundary (see the trust model in

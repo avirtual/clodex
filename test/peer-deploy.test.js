@@ -163,6 +163,10 @@ test('parseDeployLine parses every marker + falls back to log', () => {
   assert.deepStrictEqual(parseDeployLine(''), { type: 'log', text: '' });
 });
 
+test('parseDeployLine gives the wirescope choice marker as a log line', () => {
+  assert.deepStrictEqual(parseDeployLine('::wirescope-off kept'), { type: 'log', text: '::wirescope-off kept' });
+});
+
 test('fixSessionName sanitizes the label and always yields a NAME_RE-valid stem', () => {
   const n = fixSessionName('user@laptop2');
   assert.equal(n, 'fix-user-laptop2');

@@ -452,7 +452,11 @@ nothing on a helm or fargate node already at the target version: `upgrade` ends
 the `downgrade-refused` stop: a node newer than the version `upgrade` would
 install is downgraded. The CLI's own messages
 reach the seat and may name flags this tier refuses (`--tag`,
-`--subnets`, `--security-group`, `--branch`, `--no-wirescope`, `--claude-token-file`), which are the owner's, from a terminal. No flag of this tier names
+`--subnets`, `--security-group`, `--branch`, `--no-wirescope`, `--wirescope`,
+`--claude-token-file`), which are the owner's, from a terminal. When an ssh `deploy` or
+`upgrade` runs the installer on a Linux host, the progress dms show the installer's
+choice about the wirescope off switch, once it is made, as one line.
+No flag of this tier names
 an image, a branch, a tag, a network or an environment variable: the owner sets
 those with `clodexctl` from a terminal. What a run installs is decided per flavor:
 ssh takes branch `master`; a docker `deploy` takes the `latest` tag of the CLI's
