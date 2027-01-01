@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- `clodexctl create node` now refuses a `--kubectl` or `--gcloud-iap` value that begins with a hyphen and saves nothing. A context that already holds such a value gets the same refusal and no kubectl or gcloud process is started with it (before, that tool read the value as one of its own options). The desktop app no longer keeps such a kubectl or gcloud block when it saves its peers.
+- `clodexctl create node` now refuses a `--kubectl` or `--gcloud-iap` value that begins with a hyphen and saves nothing. A context that already holds such a value is refused the same way when clodexctl connects through it and no kubectl or gcloud process is started with it (before, that tool read the value as one of its own options). The desktop app no longer keeps such a kubectl or gcloud block when it saves its peers. `deploy node --docker` now refuses an `--image` that begins with a hyphen before it runs any docker command.
 
 ## 5.328.2 — 2027-01-01
 

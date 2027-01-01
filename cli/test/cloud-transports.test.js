@@ -330,6 +330,30 @@ async function cli(argv, contextsFile, extra = {}) {
   return { code, stdout, stderr };
 }
 
+test('a stored kubectl target beginning with a hyphen is refused at connect time with no spawn', async () => {
+  let spawned = 0;
+  const spawnFn = () => {
+    spawned += 1;
+    const child = new EventEmitter();
+    child.pid = null;
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    setImmediate(() => { child.emit('exit', 1, null); child.emit('close', 1, null); });
+    return child;
+  };
+  const get = (target) => {
+    const f = tmpCtxFile();
+    fs.writeFileSync(f, JSON.stringify({ contexts: { k8s: { kubectl: { target } } } }));
+    return cli(['get', 'sessions', '--ctx', 'k8s'], f, { spawnFn });
+  };
+  const refused = await get('-x');
+  assert.strictEqual(refused.code, 2);
+  assert.strictEqual(refused.stderr, 'clodexctl: kubectl refuses --kubectl — the target begins with a hyphen and would be read as an option\n');
+  assert.strictEqual(spawned, 0);
+  await get('pod/x');
+  assert.ok(spawned >= 1);
+});
+
 test('create node --ssm: stored shape round-trip', async () => {
   const f = tmpCtxFile();
   const { code } = await cli(['create', 'node', 'ec2ssm', '--ssm', 'i-0abc', '--region', 'us-east-1', '--profile', 'eng', '--token', 'sek'], f);

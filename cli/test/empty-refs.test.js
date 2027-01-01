@@ -72,6 +72,8 @@ const ROWS = [
   [DOCKER, ['--image', ''], IMAGE('')],
   [DOCKER, ['--image='], IMAGE('')],
   [DOCKER, ['--image', '  '], IMAGE('  ')],
+  [DOCKER, ['--image', '-x'], 'docker refuses --image — the image reference begins with a hyphen and would be read as an option'],
+  [DOCKER, ['--image=--x'], 'docker refuses --image — the image reference begins with a hyphen and would be read as an option'],
   [DOCKER, ['--image', 'repo:1', '--tag='], TAG('')],
   [FARGATE, ['--image', ''], IMAGE('')],
   [FARGATE, ['--image='], IMAGE('')],

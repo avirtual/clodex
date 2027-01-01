@@ -1336,6 +1336,8 @@ const BAD_IMAGE_ROWS = [
     'clodexctl: --image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "repo/img:1.2.3\\x"\n'],
   ['braces', '{repo/img:1.2.3}',
     'clodexctl: --image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "{repo/img:1.2.3}"\n'],
+  ['white space', 'repo/img:1.2.3 x',
+    'clodexctl: --image holds a comma, a backslash, a brace or white space, and an image reference has none of them — "repo/img:1.2.3 x"\n'],
 ];
 
 for (const [label, image, stderr] of BAD_IMAGE_ROWS) {
