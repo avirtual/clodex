@@ -46,4 +46,4 @@ Before Node collects an ended child, a `kill(-pid, 0)` fails with EPERM on macOS
 
 ## pinRefusal
 
-The error carries the reason word as `pinReason`; its readers are `pollHello` and `deployDockerVerb` in cli/src/deploy.js.
+The error carries the reason word as `pinReason`.
