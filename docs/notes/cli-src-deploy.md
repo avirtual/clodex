@@ -4,6 +4,7 @@
 
 The checked list that `pinnedSshArgv` returns is valid only for the spawn that follows at once: the pin file and the ssh settings it was checked against can change.
 Build it right before the call and never keep it.
+The promise waits for `close`, because Node can emit `exit` before the child's output is read to its end and a marker line would be missed. The grace after `exit` exists because a process the child leaves behind can hold the pipes open so that `close` does not come, and its length is a chosen value, not a measured one.
 
 ## deployVerb
 
