@@ -14,7 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **clodexctl: `deploy node` and `upgrade` now read the installer's output to its end before they decide.** Before, the last lines of that output could be missed when ssh ended, for example the line that reports a new wire token, and the run then decided without them. `undeploy node --docker` likewise reads the output of its docker calls to the end before it uses it.
-- **The admin exec command refuses to `deploy` an ssh context whose saved record has no ssh destination beside its deploy host, or a port that is not written as a plain number.** Before, an agent's run of such a record counted as a first deploy and could read the node's new wire token into the context. Such a record comes from a hand edit. A deploy started through the admin exec command now never reads a wire token into a context, also when the context is deleted or changed after the check.
+- **The admin exec command refuses to `deploy` an ssh context whose saved record has no ssh destination beside its deploy host, or a port that is not written as a plain number.** Before, an agent's run of such a record counted as a first deploy and could read the node's new wire token into the context. Such a record comes from a hand edit. An ssh deploy started through the admin exec command now never reads a wire token into a context, also when the context is deleted or changed after the check.
 
 ## 5.325.1 — 2027-01-01
 
