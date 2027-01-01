@@ -171,6 +171,16 @@ const PLAN_ROWS = [
   ['unit folder of mode 300 without a unit, fresh input', FRESH, { unitDirMode: 0o300, notRoot: true }, 'create', 'create'],
   ['no drop-in folder, fresh input', FRESH, { unitDirMode: 0o700, notRoot: true }, 'create', 'create'],
   ['unit folder of mode 000, another input word', { CLODEX_WIRE_GATE: 'maybe' }, { unitDirMode: 0o000, notRoot: true }, 'stop-wire-choice-invalid', 'stop-wire-choice-invalid'],
+  ['unit folder of mode 500 without a drop-in folder, fresh input', FRESH, { unitDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', 'stop-wire-dropin-unwritable'],
+  ['unit folder of mode 500 without a drop-in folder, input token', TOKEN, { unitDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', 'stop-wire-dropin-unwritable'],
+  ['empty drop-in folder of mode 500, fresh input', FRESH, { dropinDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', 'stop-wire-dropin-unwritable'],
+  ['file and drop-in in a drop-in folder of mode 500, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, unit: true, dropinDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', 'stop-wire-dropin-unwritable'],
+  ['file, no drop-in folder in a unit folder of mode 500, input token', TOKEN, { file: VALID, unit: true, unitDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', 'stop-wire-dropin-unwritable'],
+  ['plain drop-in in a drop-in folder of mode 500, no input', {}, { dropin: PLAIN, unit: true, dropinDirMode: 0o500, notRoot: true }, 'keep', 'keep'],
+  ['nothing anywhere, unit folder of mode 500, no input', {}, { unitDirMode: 0o500, notRoot: true }, 'none', 'none'],
+  ['token in the settings file, unit folder of mode 500, fresh input', FRESH, { settings: IN_SETTINGS, unitDirMode: 0o500, notRoot: true }, 'other', 'other'],
+  ['nothing anywhere, unit folder of mode 500, input decline', DECLINE, { unitDirMode: 0o500, notRoot: true }, 'decline', 'decline'],
+  ['drop-in in a drop-in folder of mode 500, file missing, fresh input', FRESH, { dropin: BY_FILE, dropinDirMode: 0o500, notRoot: true }, 'stop-token-file-missing', 'stop-token-file-missing'],
 ];
 
 const root = !!process.getuid && process.getuid() === 0 && 'uid 0 owns and reads every file, so owner and mode say nothing';
@@ -324,7 +334,7 @@ function selection(vars, state) {
   assert.notStrictEqual(text, whole, 'ENTER: the linger block was taken out of the selection');
   assert.ok(text.includes('WIRE_PLAN="$(wire_token_plan ') && text.includes('wire_marker_write "$WIRE_UNSEEN"'), 'ENTER: the selection holds the plan, the advice and the marker write');
   assert.doesNotMatch(text, /^(?:wire_token_make|wire_dropin_write)\b(?!\(\))|systemctl|loginctl|curl|sudo/m, 'the selection makes no token and starts nothing');
-  const out = withFolderModes([[at('units'), state.unitDirMode]], () => execFileSync('bash', ['-c', `set -uo pipefail\nfail() { echo "::fail $*"; exit 1; }\n${text}printf 'plan %s\\n' "$WIRE_PLAN"`], {
+  const out = withFolderModes([[at('units'), state.unitDirMode], [at('units', 'clodex.service.d'), state.dropinDirMode]], () => execFileSync('bash', ['-c', `set -uo pipefail\nfail() { echo "::fail $*"; exit 1; }\n${text}printf 'plan %s\\n' "$WIRE_PLAN"`], {
     ...LIMIT, env: { PATH: '/usr/bin:/bin', HOME: at('home'), UNIT_DIR: at('units'), CONFIG_DIR: at('conf'), SRC_DIR: at('src'), ...vars },
   }));
   const after = facts(tokens);
@@ -344,6 +354,7 @@ const DROPIN_BESIDE = 'remote-token.conf cannot be read or does not name the wir
 const NAMED_UNREAD = 'remote.env holds a wire token or cannot be read, and this version of the service does not use the token file; remove remote-token.conf and move the file away, then run again';
 const OPEN_DROPIN = 'remote-token.conf cannot be read or does not name the wire token; repair or remove it, then run again with CLODEX_WIRE_GATE=token';
 const UNIT_SHUT = 'the service\'s unit folder (~/.config/systemd/user) is missing, is not a folder or cannot be searched, or something at its drop-in folder (clodex.service.d) is not a folder this user can search; no wire token was made, and no service was installed or restarted; make the unit folder a folder this user can search, repair or move away anything at clodex.service.d that is not one, then run again';
+const DROPIN_UNWRITABLE = 'the installer writes the file that makes the service use the wire token into the drop-in folder (clodex.service.d) under the service\'s unit folder (~/.config/systemd/user), and this user cannot write there (that drop-in folder is not writable, or it is not there and the unit folder is not writable); no wire token was made or replaced, and no service was installed or restarted; make the drop-in folder, or the unit folder when there is no drop-in folder, writable by this user, then run again';
 const ADVICE_ROWS = [
   ['settings token, named file missing, no input', {}, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
   ['settings token, named file missing, input token', TOKEN, { dropin: BY_FILE, settings: IN_SETTINGS }, 'stop-token-file-missing', NAMED_MISSING],
@@ -384,6 +395,8 @@ const ADVICE_ROWS = [
   ['no settings token, unit folder of mode 000', {}, { unitDirMode: 0o000, notRoot: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
   ['settings token, drop-in folder a regular file', {}, { settings: IN_SETTINGS, dropinDirFile: true }, 'stop-unit-folder-unusable', UNIT_SHUT],
   ['settings token beside a drop-in with both lines, an older source, input rotate', ROTATE, { file: VALID, dropin: BOTH, settings: IN_SETTINGS, oldSource: true }, 'stop-token-in-settings', SETTINGS_KEPT],
+  ['no settings token, drop-in folder of mode 500, fresh input', FRESH, { dropinDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', DROPIN_UNWRITABLE],
+  ['settings token, named valid file, drop-in folder of mode 500, input rotate', ROTATE, { file: VALID, dropin: BY_FILE, settings: IN_SETTINGS, dropinDirMode: 0o500, notRoot: true }, 'stop-wire-dropin-unwritable', DROPIN_UNWRITABLE],
 ];
 for (const [name, vars, state, word, text] of ADVICE_ROWS) {
   test(`installer advice: ${name}`, { skip: !!state.notRoot && root }, () => {
@@ -595,6 +608,7 @@ const CALLER = [
   `  stop-token-file-unused-named) echo "::log ${NAMED_UNREAD}" ;;`,
   '  stop-wire-choice-invalid) echo "::log CLODEX_WIRE_GATE is set to something else than token, rotate or decline; run again with one of these, or without it" ;;',
   `  stop-unit-folder-unusable) echo "::log ${UNIT_SHUT}" ;;`,
+  `  stop-wire-dropin-unwritable) echo "::log ${DROPIN_UNWRITABLE}" ;;`,
   '  stop-token-file-missing) echo "::log the service is set to use a wire token file that is not there; put the file back, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-invalid) echo "::log the wire token file is not usable: it must be a regular file of this user with mode 600 and one line; repair it, or run again with CLODEX_WIRE_GATE=rotate to make a new token" ;;',
   '  stop-token-file-unused) echo "::log a wire token file exists but nothing makes this version of the service use it, so the node would start open; run again with CLODEX_WIRE_GATE=token to use it, or CLODEX_WIRE_GATE=rotate to make a new token" ;;',
