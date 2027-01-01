@@ -337,7 +337,7 @@ async function planHelm({ ctxName, entry, flags, io, printer, execFn, log }) {
 
   const from = await probeFrom({
     entry, io, log, warnings: [], onRefused: refusedStop({ ctxName, flags, io, printer }),
-    readNodeToken: () => D.readReleaseToken({ name: release, namespace, kubeContext }, execFn),
+    readNodeToken: ownTransport(entry, 'kubectl') ? () => D.readReleaseToken({ name: release, namespace, kubeContext }, execFn) : null,
   });
   const sets = pin ? [...userSets, ...pin] : userSets;
   const digestFile = pin && pin.includes('image.digest=')
@@ -412,7 +412,7 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
   const warnings = [];
   const from = await probeFrom({
     entry, io, log, warnings, onRefused: refusedStop({ ctxName, flags, io, printer }),
-    readNodeToken: () => D.readStackToken({ stackName, region, profile }, execFn),
+    readNodeToken: ownTransport(entry, 'ssm') ? () => D.readStackToken({ stackName, region, profile }, execFn) : null,
   });
 
   // CloudFormation reuses a prior parameter value for anything not overridden, but
@@ -516,6 +516,8 @@ function refusedStop({ ctxName, flags, io, printer }) {
     return D.enrollmentRequired('nothing was changed', ctxName);
   };
 }
+
+const ownTransport = (entry, own) => D.TRANSPORT_KINDS.every((k) => (k === own) === (entry[k] != null));
 
 async function probeFrom({ entry, io, log, warnings, onRefused = null, readNodeToken = null }) {
   const probe = io.probeVersion || probeRunningVersion;

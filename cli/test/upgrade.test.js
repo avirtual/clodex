@@ -1251,11 +1251,16 @@ const FIRST_WARNING = 'could not read the running version (upgrade (version prob
 const ONE_JOB = { running: [{ id: 'j1', team: 'other' }], waiting: [], recent: [] };
 const heldOutput = [];
 
-async function refusedTokenUpgrade(row, flags, { version = '1.0.0', nodeToken = NODE_TOKEN[row.flavor], snapshot = null, env = {}, secretFails = 0 } = {}) {
+async function refusedTokenUpgrade(row, flags, { version = '1.0.0', nodeToken = NODE_TOKEN[row.flavor], snapshot = null, env = {}, secretFails = 0, transport = null } = {}) {
   const rec = {};
   const sent = [];
   const asked = [];
-  const contextsFile = tmpCtxFile(withHeld(row.contexts()));
+  const contexts = withHeld(row.contexts());
+  if (transport) {
+    const { kubectl, ssm, ...rest } = contexts[row.ctx];
+    contexts[row.ctx] = { ...rest, ...transport };
+  }
+  const contextsFile = tmpCtxFile(contexts);
   const before = fs.readFileSync(contextsFile, 'utf8');
   const answerBy = (list, reply) => async (entry) => {
     list.push(entry.token);
@@ -1337,6 +1342,15 @@ for (const row of STOP_ROWS) {
     assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
     assert.ok(!r.warnings.includes(NOTE), r.stdout);
     assert.deepStrictEqual(r.sent, ['tok-made-up-held', NODE_TOKEN[row.flavor]]);
+  });
+
+  test(`${row.flavor} refused saved token: a context on a url transport is not sent the node's token`, async () => {
+    const r = await refusedTokenUpgrade(row, ['--dry-run'], { transport: { url: 'http://box.example:7900' } });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    assert.deepStrictEqual(r.sent, ['tok-made-up-held']);
+    assert.strictEqual(r.secretReads, 0);
+    assert.ok(r.warnings.includes(FIRST_WARNING), r.stdout);
+    assert.ok(!r.warnings.includes(NOTE), r.stdout);
   });
 
   test(`${row.flavor} refused saved token without enrollment: one version probe and no secret read`, async () => {
