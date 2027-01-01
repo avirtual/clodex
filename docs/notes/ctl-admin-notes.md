@@ -71,5 +71,4 @@ launcher the empty string when the answer is null.
 ## start
 
 `engine.js` calls it inside `createEngine`, which is synchronous, so the first
-pass runs before a host can restore a seat. A note due at that moment calls
-`notifyOS` before the host's own start has finished.
+pass runs before a host can restore a seat.
