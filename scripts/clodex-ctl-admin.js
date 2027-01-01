@@ -327,6 +327,7 @@ function renderMilestone(ev) {
     case 'no-op': return `no-op: ${s(ev.reason)} (${s(ev.version)})`;
     case 'upgrade': return 'upgrade ok';
     case 'warning': return `WARNING: ${s(ev.text ?? ev.message)}`;
+    case 'reverts': return ev.text ? `note: ${s(ev.text)}` : null;
     default:
       if (MILESTONE_JSON_TYPES.has(ev.type)) return `${ev.type}: ${clip(JSON.stringify(ev), 300)}`;
       return null;
