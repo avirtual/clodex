@@ -1358,8 +1358,8 @@ lists (importCreate's exec/intents/env, applySessionArgs' patched fields) may di
 The New Session dialog opens on Name / Type / Working directory / **Mode**;
 everything else lives in the collapsed **Advanced** section. Mode is a preset
 over the Advanced fields, not a per-session stored key — `Clodex optimized`
-writes the default tool denylist, `Standard` writes none; both start wire
-stripping at `stripLevel: 2`, and any edit inside Advanced flips the selector
+writes the default tool denylist, `Standard` writes none; both start with wire
+stripping off (`stripLevel` 0), and any edit inside Advanced flips the selector
 to `Custom`, which applies nothing. Which of the two a create-mode open starts
 on is the `defaultSessionMode` preference (Preferences ▸ Sessions, shipped
 `optimized`), read per open so a change applies to the next dialog. A template,

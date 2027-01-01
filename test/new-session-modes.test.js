@@ -114,9 +114,9 @@ test('all three "Clodex optimized" surfaces promise the three default sets, and 
     'the old standard hint is replaced, not duplicated');
   assert.ok(!rendererSrc.includes("Runs the CLI with its own defaults — every tool, skill and agent."),
     'the defaults-claiming standard hint is replaced, not duplicated');
-  for (const stale of ['nothing stripped', 'strips prior-turn thinking from the wire', 'turns on wire stripping', 'runs the CLI untouched', 'nothing tweaked']) {
+  for (const stale of ['nothing stripped', 'strips prior-turn thinking from the wire', 'turns on wire stripping', 'runs the CLI untouched', 'nothing tweaked', 'no visible degradation', 'Strip wasted']) {
     assert.ok(!rendererSrc.includes(stale) && !htmlSrc.includes(stale),
-      `"${stale}" ties stripping to a mode, and both modes now start at level 2`);
+      `"${stale}" is stale stripping text: both modes start Off`);
   }
 });
 
@@ -170,7 +170,7 @@ function runApply(mode, { type = 'claude', catalogsFresh = false } = {}) {
   return { calls, inputStripLevel, inputAutoCompact, inputNoWire, inputProxyMode, inputProxyUrl };
 }
 
-test('standard writes the CLI-as-is fields: nothing denied, stripping still level 2', () => {
+test('standard writes the CLI-as-is fields: nothing denied, stripping off', () => {
   const r = runApply('standard');
   assert.strictEqual(r.calls.tools.length, 1, 'ENTER: the tool checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.tools[0]], [],
@@ -178,13 +178,13 @@ test('standard writes the CLI-as-is fields: nothing denied, stripping still leve
   assert.strictEqual(r.calls.skills.length, 1, 'ENTER: the skill checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.skills[0]], [],
     'no skill is denied — the skill deny cache must NOT reach the checklist in standard');
-  assert.strictEqual(r.inputStripLevel.value, '2', 'a new seat strips unless the operator picks Off — the mode does not decide it');
+  assert.strictEqual(r.inputStripLevel.value, '0', 'a new seat starts Off in either mode');
   assert.strictEqual(r.inputAutoCompact.checked, true);
   assert.strictEqual(r.inputNoWire.checked, false);
   assert.strictEqual(r.inputProxyMode.value, '', 'proxy back to the app default');
 });
 
-test('optimized writes the trimmed fields: the default deny set, strip level 2', () => {
+test('optimized writes the trimmed fields: the default deny set, stripping off', () => {
   const r = runApply('optimized');
   assert.strictEqual(r.calls.tools.length, 1, 'ENTER: the tool checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.tools[0]], DENY_CACHE,
@@ -192,7 +192,7 @@ test('optimized writes the trimmed fields: the default deny set, strip level 2',
   assert.strictEqual(r.calls.skills.length, 1, 'ENTER: the skill checklist was redrawn exactly once');
   assert.deepStrictEqual([...r.calls.skills[0]], SKILL_DENY_CACHE,
     'the denied skills are getDefaultSkillDenyCache() — the same tri-state store the tools come from');
-  assert.strictEqual(r.inputStripLevel.value, '2', 'level 2, the literal the mode promises');
+  assert.strictEqual(r.inputStripLevel.value, '0', 'Off, the literal the mode promises');
   assert.strictEqual(r.inputAutoCompact.checked, true);
   assert.strictEqual(r.inputNoWire.checked, false);
   assert.strictEqual(r.inputProxyMode.value, '', 'proxy back to the app default');
@@ -228,7 +228,7 @@ test('catalogsFresh skips the two refreshes the caller has already run', () => {
   // The anti-degenerate half: the flag must skip ONLY the catalog redraws, so
   // name a field that must still be written.
   assert.deepStrictEqual(r.calls.skills, [], 'no second skill redraw');
-  assert.strictEqual(r.inputStripLevel.value, '2', 'the mode still writes its own fields');
+  assert.strictEqual(r.inputStripLevel.value, '0', 'the mode still writes its own fields');
   assert.deepStrictEqual([...r.calls.builtins[0]], BUILTIN_DENY_CACHE,
     'and still writes the built-in deny set — the flag skips only the catalog redraws');
 });
@@ -421,11 +421,11 @@ test('the settings the mode reads are fetched per open, and fetched once', () =>
   assert.match(body, /^\s*settingsFetch,$/m, 'ENTER: the Promise.all reuses it');
 });
 
-test('every open resets wire stripping to level 2, so a Custom open strips unless the operator picks Off', () => {
+test('every open resets wire stripping to Off, so a Custom open strips only when the operator picks a level', () => {
   const body = slice('async function openDialog(', '\nfunction populateHostCatalogs(', 'openDialog');
   const resets = body.match(/^\s*if \(inputStripLevel\) inputStripLevel\.value = [^\n]*$/mg) || [];
   assert.strictEqual(resets.length, 1, 'ENTER: openDialog resets the strip select exactly once');
-  assert.strictEqual(resets[0].trim(), "if (inputStripLevel) inputStripLevel.value = '2';");
+  assert.strictEqual(resets[0].trim(), "if (inputStripLevel) inputStripLevel.value = '0';");
 });
 
 // --- the two order-bound call sites --------------------------------------
