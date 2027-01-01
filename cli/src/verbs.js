@@ -1307,24 +1307,29 @@ function cloudTokenSource(name, entry) {
   const inferred = D.inferDeployFromTransport(name, entry);
   const dep = inferred || entry.deploy;
   if (!dep) return null;
+  const own = dep.flavor === 'helm' ? 'kubectl' : 'ssm';
+  if (NOT_SSH_KINDS.some((k) => (k === own) !== (entry[k] != null))) return null;
   if (dep.flavor === 'helm') {
     const release = String(dep.release || name);
     const namespace = String(dep.namespace || D.DEFAULT_HELM_NAMESPACE);
     const kubeContext = dep.kubeContext ? String(dep.kubeContext) : null;
-    if (!D.HELM_RELEASE_RE.test(release) || !D.K8S_NS_RE.test(namespace)) {
-      throw new CliError(EXIT.USAGE, `helm accepts no release "${release}" in a namespace "${namespace}", and this context names them; nothing was run`);
-    }
+    const rejected = [
+      !D.HELM_RELEASE_RE.test(release) && `no release "${release}"`,
+      !D.K8S_NS_RE.test(namespace) && `no namespace "${namespace}"`,
+    ].filter(Boolean);
+    if (rejected.length) throw new CliError(EXIT.USAGE, `helm accepts ${rejected.join(' and ')}; nothing was run`);
     return {
       flavor: 'helm', where: `the secret of helm release "${release}"`, line: inferred && D.inferredFlavorLine(name, inferred),
       read: (execFn) => D.readReleaseToken({ name: release, namespace, kubeContext }, execFn),
     };
   }
-  if (dep.flavor === 'fargate' && typeof dep.stack === 'string' && D.FARGATE_STACK_RE.test(dep.stack)) {
+  const stack = String(dep.stack || name);
+  if (dep.flavor === 'fargate' && entry.ssm.ecs && D.FARGATE_STACK_RE.test(stack)) {
     const region = dep.region ? String(dep.region) : null;
     const profile = dep.profile ? String(dep.profile) : null;
     return {
-      flavor: 'fargate', where: `the secret of stack "${dep.stack}"`, line: null,
-      read: (execFn) => D.readStackToken({ stackName: dep.stack, region, profile }, execFn),
+      flavor: 'fargate', where: `the secret of stack "${stack}"`, line: null,
+      read: (execFn) => D.readStackToken({ stackName: stack, region, profile }, execFn),
     };
   }
   return null;

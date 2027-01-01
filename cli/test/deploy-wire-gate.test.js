@@ -910,7 +910,7 @@ test('the deploy help and the README describe the wire token as it is now', () =
   assert.ok(!help.includes('tokenless'));
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.ok(readme.includes('In this flavor the installer gets no wire-gate input and makes no token itself,'));
-  assert.ok(readme.includes('| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `installed; owner enrollment required` from an ssh deploy or `upgrade` (see `--wire-gate`) |'));
+  assert.ok(readme.includes('| 4 | auth — 401/403 (missing/wrong token, or not the control holder); also `owner enrollment required`: after `installed` from an ssh deploy or `upgrade` (see `--wire-gate`), and through the admin exec command after `release installed` or `release upgraded` from a helm `deploy` or `upgrade`, `stack deployed` from a fargate `upgrade`, or `nothing was changed` from a helm or fargate `upgrade` |'));
   assert.ok(!readme.includes('The installer itself is'));
 });
 
