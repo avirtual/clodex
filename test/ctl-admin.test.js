@@ -82,7 +82,7 @@ test('A2: deploy takes no --wire-gate here, and an ordinary deploy line holds no
 });
 
 test('childEnv: the child may not enroll, runs as node and carries none of the wire names', () => {
-  const base = { HOME: '/made-up', CLODEX_URL: 'http://box:1', CLODEX_TOKEN: 'tok-made-up-1', CLODEX_AGENT_CRED: 'tok-made-up-2', CLODEX_DEPLOY_NO_ENROLL: '' };
+  const base = { HOME: '/made-up', CLODEX_URL: 'http://box:1', CLODEX_TOKEN: 'tok-made-up-1', CLODEX_AGENT_CRED: 'tok-made-up-2', CLODEX_DEPLOY_NO_ENROLL: '', CLODEX_CTL_RUN_ID: '0f6c2a9e-3b1d-4c7a-9f20-5d8e1a2b3c4d' };
   assert.deepStrictEqual(A.childEnv(base), { HOME: '/made-up', ELECTRON_RUN_AS_NODE: '1', CLODEX_DEPLOY_NO_ENROLL: '1' });
 });
 
@@ -276,6 +276,9 @@ function fixture(contexts = { ios: { ssh: 'u@h', token: 'tok-ios-0123456789' } }
     "const out = [JSON.stringify(a), JSON.stringify({ erun: process.env.ELECTRON_RUN_AS_NODE, hasUrl: 'CLODEX_URL' in process.env })];",
     "for (const l of JSON.parse(process.env.FAKE_LINES || '[]')) out.push(l);",
     "process.stdout.write(out.join('\\n') + '\\n');",
+    "for (const l of JSON.parse(process.env.FAKE_ERR || '[]')) process.stderr.write(l + '\\n');",
+    "const hold = process.env.FAKE_HOLD;",
+    "if (hold) { const t = setInterval(() => { if (require('fs').existsSync(hold)) clearInterval(t); }, 20); }",
     "process.exitCode = Number(process.env.FAKE_EXIT || 0);",
     '};',
     "const rel = process.env.FAKE_RELEASE;",
@@ -615,5 +618,174 @@ test('A13: CLODEX_CLIENT_TOKEN carries the seat\'s client-token file, trimmed, a
     assert.strictEqual(bare.env.CLODEX_CLIENT_TOKEN, '');
   } finally {
     if (saved === undefined) delete process.env.CLODEX_CLIENT_TOKEN; else process.env.CLODEX_CLIENT_TOKEN = saved;
+  }
+});
+
+const ENROLL = (name) => JSON.stringify({ type: 'enrollment-required', name });
+const WORDS = 'installed; owner enrollment required. At the end of this run the context it saved held no wire token, so access with a token was not confirmed. Another run through this command cannot read the token; the owner reads it from a terminal.';
+const ISO_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
+const runToResult = async (f, extra, ctx = 'ios', seq = 1) => {
+  const r = await launch({ ...f.env, ...extra }, { ctx, verb: 'deploy', args: '' });
+  assert.strictEqual(r.code, 0, r.err);
+  const dm = await f.waitDm((m) => !m.delivery && m.body.startsWith(`[run ${seq} deploy `), `result of run ${seq}`);
+  await until(() => (readRec(f.runs, seq) || {}).notified === true, 'notified:true');
+  return { body: dm.body, rec: readRec(f.runs, seq) };
+};
+
+const enrolled = (exit, outcome, head) => async () => {
+  const f = fixture();
+  await f.listen();
+  try {
+    const { body, rec } = await runToResult(f, { FAKE_EXIT: exit, FAKE_LINES: JSON.stringify([ENROLL('ios')]) });
+    assert.match(rec.enrollmentAt, ISO_RE);
+    assert.deepStrictEqual([rec.outcome, rec.exitCode], [outcome, Number(exit)]);
+    const lines = body.split('\n');
+    assert.match(lines[0], head);
+    assert.strictEqual(lines[1], WORDS);
+  } finally {
+    await f.close();
+  }
+};
+
+test('T1: the enrollment event with exit 4 is recorded and said in the result', enrolled('4', 'failed', /^\[run 1 deploy ios\] exit 4 \(failed\) after \d+s — log /));
+
+test('T2: the enrollment event with exit 0 is recorded and said in the result', enrolled('0', 'ok', /^\[run 1 deploy ios\] exit 0 \(ok\) after \d+s — log /));
+
+test('T3: only a stdout event naming this context sets the field', async () => {
+  const f = fixture();
+  await f.listen();
+  try {
+    const rows = [
+      ['another name', { FAKE_LINES: JSON.stringify([ENROLL('other')]) }],
+      ['null name', { FAKE_LINES: JSON.stringify([ENROLL(null)]) }],
+      ['stderr JSON', { FAKE_ERR: JSON.stringify([ENROLL('ios')]) }],
+      ['stderr sentence', { FAKE_ERR: JSON.stringify(['installed; owner enrollment required: read it']) }],
+      ['no event', {}],
+      ['prefixed line', { FAKE_LINES: JSON.stringify([`note ${ENROLL('ios')}`]) }],
+    ];
+    let seq = 0;
+    for (const [label, extra] of rows) {
+      seq++;
+      const { body, rec } = await runToResult(f, { FAKE_EXIT: '4', ...extra }, 'ios', seq);
+      assert.strictEqual(rec.exitCode, 4, label);
+      assert.ok(!('enrollmentAt' in rec), label);
+      assert.strictEqual(body.split('\n')[0].replace(/after \d+s/, 'after Ns'),
+        `[run ${seq} deploy ios] exit 4 (failed) after Ns — log ${path.join(f.runs, `${seq}.log`)}`, label);
+      assert.ok(!body.includes(WORDS), label);
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test('T4: a context name that redaction replaces still sets the field', async () => {
+  const f = fixture({ [HEX48]: { ssh: 'u@h' } });
+  await f.listen();
+  try {
+    const { rec } = await runToResult(f, { FAKE_EXIT: '4', FAKE_LINES: JSON.stringify([ENROLL(HEX48)]) }, HEX48);
+    assert.ok(fs.readFileSync(path.join(f.runs, '1.log'), 'utf8').includes(ENROLL('***')), 'ENTER: the logged line is redacted');
+    assert.match(rec.enrollmentAt, ISO_RE);
+  } finally {
+    await f.close();
+  }
+});
+
+test('T5: a worker killed after the event leaves the field, and both swept results say it', async () => {
+  const f = fixture();
+  await f.listen();
+  const release = path.join(f.tmp, 'release');
+  try {
+    const r = await launch({ ...f.env, FAKE_HOLD: release, FAKE_LINES: JSON.stringify([ENROLL('ios')]) }, { ctx: 'ios', verb: 'deploy' });
+    assert.strictEqual(r.code, 0, r.err);
+    const logFile = path.join(f.runs, '1.log');
+    await until(() => fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8').includes(ENROLL('ios')), 'the event line');
+    const { workerPid, childPid } = readRec(f.runs, 1);
+    const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+    process.kill(workerPid, 'SIGKILL');
+    await until(() => gone(workerPid), 'the worker to die');
+    fs.writeFileSync(release, '');
+    await until(() => gone(childPid), 'clodexctl to end');
+    const sent = [];
+    await A.sweep(f.runs, { send: async (seat, body) => { sent.push(body); return false; } });
+    const rec = readRec(f.runs, 1);
+    assert.strictEqual(rec.outcome, 'unknown');
+    assert.match(rec.enrollmentAt, ISO_RE);
+    assert.strictEqual(sent.length, 2);
+    assert.ok(sent[0].startsWith('[run 1 deploy ios] outcome UNKNOWN — '), sent[0]);
+    assert.strictEqual(sent[0].split('\n')[1], WORDS);
+    assert.ok(sent[1].startsWith('[run 1 deploy ios] outcome unknown ('), sent[1]);
+    assert.strictEqual(sent[1].split('\n')[1], WORDS);
+  } finally {
+    fs.writeFileSync(release, '');
+    await f.close();
+  }
+});
+
+test('T6: a failed write of the field leaves the worker running, and the final record holds it', async () => {
+  const f = fixture();
+  await f.listen();
+  const release = path.join(f.tmp, 'release');
+  const hold = path.join(f.tmp, 'hold');
+  try {
+    const env = { ...f.env, FAKE_RELEASE: release, FAKE_HOLD: hold, FAKE_LINES: JSON.stringify([ENROLL('ios')]) };
+    const r = await launch(env, { ctx: 'ios', verb: 'deploy' });
+    assert.strictEqual(r.code, 0, r.err);
+    await until(() => (readRec(f.runs, 1) || {}).childPid > 0, 'childPid');
+    const block = path.join(f.runs, `1.json.${readRec(f.runs, 1).workerPid}.tmp`);
+    fs.mkdirSync(block);
+    fs.writeFileSync(release, '');
+    const logFile = path.join(f.runs, '1.log');
+    await until(() => fs.readFileSync(logFile, 'utf8').includes(ENROLL('ios')), 'the event line');
+    assert.ok(!('enrollmentAt' in readRec(f.runs, 1)), 'ENTER: the write failed');
+    fs.rmdirSync(block);
+    fs.writeFileSync(hold, '');
+    const dm = await f.waitDm((m) => !m.delivery, 'the result');
+    assert.strictEqual(dm.body.split('\n')[1], WORDS);
+    await until(() => (readRec(f.runs, 1) || {}).notified === true, 'notified:true');
+    assert.match(readRec(f.runs, 1).enrollmentAt, ISO_RE);
+    assert.strictEqual(readRec(f.runs, 1).outcome, 'ok');
+  } finally {
+    fs.writeFileSync(release, '');
+    fs.writeFileSync(hold, '');
+    await f.close();
+  }
+});
+
+test('T7: hostRun keeps only a lower-case UUID from CLODEX_CTL_RUN_ID', async () => {
+  const f = fixture();
+  await f.listen();
+  const release = path.join(f.tmp, 'release');
+  try {
+    const id = '0f6c2a9e-3b1d-4c7a-9f20-5d8e1a2b3c4d';
+    const rows = [
+      [id, '0f6c2a9e-3b1d-4c7a-9f20-5d8e1a2b3c4d'],
+      ['0F6C2A9E-3B1D-4C7A-9F20-5D8E1A2B3C4D', null],
+      [`${id}\n`, null],
+      ['a'.repeat(300), null],
+      ['', null],
+      [undefined, null],
+    ];
+    let seq = 0;
+    for (const [value, want] of rows) {
+      seq++;
+      const env = { ...f.env };
+      delete env.CLODEX_CTL_RUN_ID;
+      if (value !== undefined) env.CLODEX_CTL_RUN_ID = value;
+      if (seq === 1) env.FAKE_RELEASE = release;
+      const r = await launch(env, { ctx: 'ios', verb: 'deploy' });
+      assert.strictEqual(r.code, 0, r.err);
+      const first = readRec(f.runs, seq);
+      assert.strictEqual(first.hostRun, want, JSON.stringify(value));
+      if (seq === 1) {
+        assert.strictEqual(first.outcome, 'running');
+        fs.writeFileSync(release, '');
+      }
+      await until(() => (readRec(f.runs, seq) || {}).notified === true, `run ${seq} notified`);
+      assert.strictEqual(readRec(f.runs, seq).hostRun, want, JSON.stringify(value));
+    }
+  } finally {
+    fs.writeFileSync(release, '');
+    await f.close();
   }
 });

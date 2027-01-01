@@ -22,6 +22,9 @@ const DM_MAX_CHARS = 3000;
 const SWEEP_LOCKS = 50;
 const SWEEP_RESULTS = 20;
 const FROM = 'ctl-admin';
+const RUN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const ENROLLMENT_NOTE = 'installed; owner enrollment required. At the end of this run the context it saved held no wire token, so access with a token was not confirmed. '
+  + 'Another run through this command cannot read the token; the owner reads it from a terminal.';
 
 const V = 'value';
 const B = 'bool';
@@ -301,6 +304,7 @@ function childEnv(base) {
   delete env.CLODEX_URL;
   delete env.CLODEX_TOKEN;
   delete env.CLODEX_AGENT_CRED;
+  delete env.CLODEX_CTL_RUN_ID;
   return env;
 }
 
@@ -423,7 +427,8 @@ function resultHead(rec, dir) {
   if (rec.outcome === 'unknown') what = `outcome unknown (${rec.reason})`;
   else if (rec.signal) what = `killed (${rec.signal})`;
   else what = `exit ${rec.exitCode} (${rec.outcome}${rec.reason ? `: ${rec.reason}` : ''})`;
-  return `${tag} ${what} after ${elapsed(Number.isFinite(ms) ? ms : 0)} — log ${log}`;
+  const head = `${tag} ${what} after ${elapsed(Number.isFinite(ms) ? ms : 0)} — log ${log}`;
+  return rec.enrollmentAt ? `${head}\n${ENROLLMENT_NOTE}` : head;
 }
 
 function resultBody(rec, dir, tail) {
@@ -465,7 +470,8 @@ async function sweep(dir, { send = sendDm } = {}) {
         fs.appendFileSync(path.join(dir, `${seq}.log`), `# outcome unknown — ${reason} (swept ${now()})\n`, { mode: 0o600 });
       } catch {}
       try { fs.unlinkSync(lockFile); } catch {}
-      const ok = await send(lock.seat, `[run ${seq} ${lock.verb} ${ctx}] outcome UNKNOWN — ${reason}; nothing was re-run. log ${path.join(dir, `${seq}.log`)}`, false, heartbeatKey(seq, rec && rec.startedAt ? rec.startedAt : lock.startedAt));
+      const note = rec && rec.enrollmentAt ? `\n${ENROLLMENT_NOTE}` : '';
+      const ok = await send(lock.seat, `[run ${seq} ${lock.verb} ${ctx}] outcome UNKNOWN — ${reason}; nothing was re-run. log ${path.join(dir, `${seq}.log`)}${note}`, false, heartbeatKey(seq, rec && rec.startedAt ? rec.startedAt : lock.startedAt));
       if (ok) { try { updateRecord(dir, seq, { notified: true }); } catch {} }
       continue;
     }
@@ -601,11 +607,12 @@ async function runLauncher() {
   const shownArgv = argv.map((a) => redact(a, tokens));
 
   const startedAt = new Date().toISOString();
+  const hostRun = RUN_ID_RE.test(env.CLODEX_CTL_RUN_ID || '') ? env.CLODEX_CTL_RUN_ID : null;
   const lockFile = takeLock(dir, ctx, { seq: null, pid: process.pid, seat, verb, startedAt });
   let seq;
   try {
     seq = allocSeq(dir, (n) => ({
-      ctx, seat, verb, argv: shownArgv, startedAt, launcherPid: process.pid, workerPid: null, childPid: null,
+      ctx, seat, verb, hostRun, argv: shownArgv, startedAt, launcherPid: process.pid, workerPid: null, childPid: null,
       endedAt: null, exitCode: null, signal: null, outcome: 'running', reason: null, notified: false,
       log: path.join(dir, `${n}.log`),
     }));
@@ -704,7 +711,17 @@ async function runWorker() {
     if (flushTimer) return;
     flushTimer = setTimeout(flush, Math.max(0, lastSent + THROTTLE_MS - Date.now()));
   };
+  let enrollmentAt = null;
+  const noteEnrollment = (raw) => {
+    if (enrollmentAt) return;
+    let ev;
+    try { ev = JSON.parse(raw); } catch { return; }
+    if (!ev || ev.type !== 'enrollment-required' || ev.name !== ctx) return;
+    enrollmentAt = new Date().toISOString();
+    try { updateRecord(dir, seq, { enrollmentAt }); } catch {}
+  };
   const onLine = (stream, raw) => {
+    if (stream === 'out') noteEnrollment(raw);
     const line = redact(raw, tokens);
     append(`${stamp()} ${stream} ${line}`);
     tail.push(line);
@@ -752,6 +769,7 @@ async function runWorker() {
     append(`# exit ${signal || code} (${outcome}) at ${endedAt} after ${elapsed(Date.now() - started)}`);
     const rec = updateRecord(dir, seq, {
       endedAt, exitCode: code, signal: signal || null, outcome, reason: forced ? forced.reason : null, notified: false,
+      ...(enrollmentAt ? { enrollmentAt } : {}),
     });
     const lockFile = path.join(dir, `${ctx}.lock`);
     const lock = readJson(lockFile);

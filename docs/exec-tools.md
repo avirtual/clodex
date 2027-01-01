@@ -440,7 +440,13 @@ operator decides). Locator and credential flags
 the agent's own evidence step before a real run.
 
 Runs live under `~/.clodex/ctl-runs/`: `<seq>.log` (redacted stream) and
-`<seq>.json` (outcome `running|ok|failed|unknown`). One run per context at a
+`<seq>.json` (outcome `running|ok|failed|unknown`). The record also holds
+`hostRun`, the `CLODEX_CTL_RUN_ID` UUID the launcher was given (else null;
+clodexctl does not get the name), and, only after clodexctl reports
+`enrollment-required` for this context on stdout, `enrollmentAt`. The result of
+such a run, whatever its exit, signal or outcome, adds the line `installed; owner
+enrollment required. …`: the saved context held no wire token, another run here
+cannot read it, and the owner reads it from a terminal. One run per context at a
 time; a second submit is refused naming the live seq. Progress dms from
 `ctl-admin` are passive and at most one per 30 s; the result dm (exit, last
 lines, log path) wakes the seat. A run's "still running" heartbeats carry one supersede key (`heartbeatKey`: run seq and start), so a seat not taking turns holds only the newest undelivered one, and the result dm drops it; milestone batches are never collapsed.

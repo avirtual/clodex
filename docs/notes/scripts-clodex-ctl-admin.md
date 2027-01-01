@@ -33,3 +33,6 @@ The `wx` create of `<seq>.json` is the allocator; `next` is only a hint, so conc
 
 ## VERB_TABLE
 Ceiling reasons: deploy/upgrade: ssh installer + verify + token delivery; CloudFormation + fargate verify; helm `--wait`. undeploy: `--wait` on a stack delete.
+
+## noteEnrollment
+Reads the raw stdout line, because `redact` would turn a context name of 48 hex digits into `***`; stderr is ignored because remote output can forge it there. It is a record field, not an `outcome` value, so `unknown` and `failed` keep their meaning. It writes at once, so a killed worker keeps the fact, and catches its own error, because a throw in the `data` handler would end the worker and orphan clodexctl; `finish` writes it again.
