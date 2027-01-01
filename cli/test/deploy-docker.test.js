@@ -755,7 +755,7 @@ for (const [name, argv, saved, ctx, pinned, rewrite, want] of [
   ['no --host', [], EDGE_PINNED,
     { url: 'http://127.0.0.1:7900' }, false, null, EDGE_LOCAL],
   ['a saved entry with no pin', ['--host', 'user@box'], { ...EDGE, token: 'tok-made-up-1' },
-    { ssh: 'user@box', remotePort: 7900 }, false, null, EDGE],
+    { ssh: 'user@box', remotePort: 7900 }, false, null, { ssh: 'user@box', token: 'tok-made-up-1', deploy: EDGE_DEP }],
 ]) {
   test(`deploy docker over a saved context, ${name}: the check ${pinned ? 'gets the pin' : 'gets no pin'}`, async () => {
     const contextsFile = tmpCtxFile();
@@ -982,4 +982,84 @@ test('runDocker: an error before exit rejects, and a later exit starts no grace 
   assert.strictEqual(delays().filter((d) => d === 20).length, 1);
   exited.child.emit('close', 0, null);
   await exited.pending;
+});
+
+const HELD = 'tok-made-up-1';
+const BOX = ['--host', 'user@box'];
+const LOCAL_DEP = { flavor: 'docker', container: 'clodexctl-edge' };
+const HELD_EDGE = { ssh: 'user@box', token: HELD, deploy: EDGE_DEP };
+const HELD_LOCAL = { url: 'http://127.0.0.1:7900', token: HELD, deploy: LOCAL_DEP };
+const OTHER_CONTAINER = { ssh: 'user@box', token: HELD, deploy: { flavor: 'docker', container: 'clodexctl-other', dockerHost: 'ssh://user@box' } };
+
+async function forcedDeploy(saved, argv, { during = null, probe = { ok: true, hello: { app: 'clodex' } } } = {}) {
+  const contextsFile = tmpCtxFile();
+  const write = (edge) => fs.writeFileSync(contextsFile, JSON.stringify({ current: 'edge', contexts: { edge } }));
+  write(saved);
+  const out = await cli(['deploy', 'node', 'edge', '--docker', '--force', ...argv], {
+    spawnFn: fakeDocker({}), contextsFile,
+    pollHello: async () => { if (during) write(during); return probe; },
+  });
+  assert.strictEqual(out.code, 0, out.stderr);
+  assert.ok(!(out.stdout + out.stderr).includes(HELD), 'the held token is not printed');
+  return { ...out, file: fs.readFileSync(contextsFile, 'utf8') };
+}
+
+const wholeFile = (edge) => `${JSON.stringify({ current: 'edge', contexts: { edge } }, null, 2)}\n`;
+
+for (const [name, argv, saved, during, want] of [
+  ['K1 an entry with a pin', BOX, { ssh: 'user@box', token: HELD, sshPin: PIN, deploy: EDGE_DEP }, null,
+    { ssh: 'user@box', token: 'tok-made-up-1', sshPin: PIN, deploy: EDGE_DEP }],
+  ['K2 another port than the default', [...BOX, ...PORT_8100], { ssh: 'user@box', remotePort: 8100, token: HELD, deploy: EDGE_DEP }, null,
+    { ssh: 'user@box', remotePort: 8100, token: 'tok-made-up-1', deploy: EDGE_DEP }],
+  ['K3 a local run', [], HELD_LOCAL, null,
+    { url: 'http://127.0.0.1:7900', token: 'tok-made-up-1', deploy: LOCAL_DEP }],
+  ['K4 a token written during the wait', BOX, EDGE, HELD_EDGE,
+    { ssh: 'user@box', token: 'tok-made-up-1', deploy: EDGE_DEP }],
+]) {
+  test(`deploy docker --force keeps a held token: ${name}`, async () => {
+    const { file } = await forcedDeploy(saved, argv, { during });
+    assert.strictEqual(file, wholeFile(want));
+  });
+}
+
+for (const [name, argv, saved, during, want] of [
+  ['N1 another destination', BOX, { ssh: 'user@other', token: HELD, deploy: EDGE_DEP }, null, EDGE],
+  ['N2 another port', [...BOX, ...PORT_8100], HELD_EDGE, null, EDGE_PORT],
+  ['N3 another container', BOX, OTHER_CONTAINER, null, EDGE],
+  ['N4 another deploy flavor', BOX, { ssh: 'user@box', token: HELD, deploy: { ...EDGE_DEP, flavor: 'ssh' } }, null, EDGE],
+  ['N4 no deploy block', BOX, { ssh: 'user@box', token: HELD }, null, EDGE],
+  ['N5 another docker host', BOX, { ssh: 'user@box', token: HELD, deploy: { ...EDGE_DEP, dockerHost: 'ssh://user@other' } }, null, EDGE],
+  ['N6 a remote entry that also names a url', BOX, { ssh: 'user@box', url: 'http://127.0.0.1:7900', token: HELD, deploy: EDGE_DEP }, null, EDGE],
+  ['N6 a local entry that also names ssh', [], { url: 'http://127.0.0.1:7900', ssh: 'user@other', token: HELD, deploy: LOCAL_DEP }, null, EDGE_LOCAL],
+  ['N7 a token removed during the wait', BOX, HELD_EDGE, EDGE, EDGE],
+  ['N8 an empty token', BOX, { ssh: 'user@box', token: '', deploy: EDGE_DEP }, null, EDGE],
+  ['N8 a token that is a number', BOX, { ssh: 'user@box', token: 7, deploy: EDGE_DEP }, null, EDGE],
+  ['N9 a local url on another port', [], { url: 'http://127.0.0.1:8100', token: HELD, deploy: LOCAL_DEP }, null, EDGE_LOCAL],
+  ['N9 a local url by host name', [], { url: 'http://localhost:7900', token: HELD, deploy: LOCAL_DEP }, null, EDGE_LOCAL],
+]) {
+  test(`deploy docker --force does not keep a held token: ${name}`, async () => {
+    const { file } = await forcedDeploy(saved, argv, { during });
+    assert.strictEqual(file, wholeFile(want));
+  });
+}
+
+const GATED = { ok: true, tokenGated: true };
+const GATED_CONTEXT = { type: 'context', action: 'overwritten', name: 'edge', tokenGated: true };
+const contextEvent = (stdout) => stdout.trim().split('\n').map((l) => JSON.parse(l)).find((o) => o.type === 'context');
+
+test('deploy docker over a held token: the last line says it was kept and asks for none', async () => {
+  const { stdout } = await forcedDeploy(HELD_EDGE, BOX, { probe: GATED });
+  const last = stdout.trimEnd().split('\n').pop();
+  assert.ok(last.includes('(the context kept the token it held)'), last);
+  assert.ok(!last.includes('add your token'), last);
+});
+
+test('deploy docker -o json over a held token: the context event says tokenKept', async () => {
+  const { stdout } = await forcedDeploy(HELD_EDGE, [...BOX, '-o', 'json'], { probe: GATED });
+  assert.deepStrictEqual(contextEvent(stdout), { ...GATED_CONTEXT, tokenKept: true });
+});
+
+test('deploy docker -o json over an entry whose token is not kept: no tokenKept key', async () => {
+  const { stdout } = await forcedDeploy(OTHER_CONTAINER, [...BOX, '-o', 'json'], { probe: GATED });
+  assert.deepStrictEqual(contextEvent(stdout), GATED_CONTEXT);
 });

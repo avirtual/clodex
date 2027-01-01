@@ -558,14 +558,8 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
     }
   }
 
-  ctxCleanup({ flags, printer, io, matchFn: (n, entry) => (n === ctxName && !!dep && String(dep.container || D.CONTAINER_PREFIX + ctxName) === container && D.normalizeDockerHost(dep.dockerHost) === dockerHost) || dockerEntryIsContainer(entry, { container, dockerHost }) });
+  ctxCleanup({ flags, printer, io, matchFn: (n, entry) => (n === ctxName && !!dep && String(dep.container || D.CONTAINER_PREFIX + ctxName) === container && D.normalizeDockerHost(dep.dockerHost) === dockerHost) || D.dockerEntryIsContainer(entry, { container, dockerHost }) });
   return EXIT.OK;
-}
-
-function dockerEntryIsContainer(entry, { container, dockerHost }) {
-  const d = entry && entry.deploy;
-  if (!d || typeof d !== 'object' || String(d.flavor) !== 'docker') return false;
-  return String(d.container) === container && D.normalizeDockerHost(d.dockerHost) === dockerHost;
 }
 
 function parseInspect(stdout) {
