@@ -623,8 +623,40 @@ test('A13: CLODEX_CLIENT_TOKEN carries the seat\'s client-token file, trimmed, a
 });
 
 const ENROLL = (name) => JSON.stringify({ type: 'enrollment-required', name });
-const WORDS = 'installed; owner enrollment required. At the end of this run the context it saved held no wire token, so access with a token was not confirmed. Another run through this command cannot read the token; the owner reads it from a terminal.';
+const WORDS = 'owner enrollment required. At the end of this run the saved context of this name held no wire token, so access with a token was not confirmed. Another run through this command cannot read the token; the owner reads it from a terminal.';
 const ISO_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
+const ENDED_REC = { seq: 1, ctx: 'ios', verb: 'deploy', startedAt: '2026-01-02T03:04:05.000Z', endedAt: '2026-01-02T03:04:06.000Z', signal: null, reason: null };
+const RESULT_ROWS = [
+  ['exit 0', { outcome: 'ok', exitCode: 0 }, '[run 1 deploy ios] exit 0 (ok) after '],
+  ['the AUTH exit', { outcome: 'failed', exitCode: 4 }, '[run 1 deploy ios] exit 4 (failed) after '],
+  ['exit 3', { outcome: 'failed', exitCode: 3 }, '[run 1 deploy ios] exit 3 (failed) after '],
+  ['killed by a signal', { outcome: 'failed', exitCode: null, signal: 'SIGTERM' }, '[run 1 deploy ios] killed (SIGTERM) after '],
+  ['outcome unknown', { outcome: 'unknown', exitCode: null, reason: 'made-up reason' }, '[run 1 deploy ios] outcome unknown (made-up reason) after '],
+];
+
+test('a result with enrollmentAt says enrollment is required and claims no install, whatever the outcome', () => {
+  for (const [label, fields, head] of RESULT_ROWS) {
+    const body = A.resultBody({ ...ENDED_REC, ...fields, enrollmentAt: '2026-01-02T03:04:05.500Z' }, '/made-up/runs', []);
+    assert.ok(body.startsWith(head), `ENTER: ${label}`);
+    assert.ok(body.includes('owner enrollment required'), label);
+    assert.doesNotMatch(body, /installed/, label);
+  }
+  const plain = A.resultBody({ ...ENDED_REC, outcome: 'failed', exitCode: 3 }, '/made-up/runs', []);
+  assert.ok(plain.startsWith('[run 1 deploy ios] exit 3 (failed) after '), 'ENTER: no enrollmentAt');
+  assert.ok(!plain.includes('owner enrollment required'));
+});
+
+test('a swept record with enrollmentAt says enrollment is required and claims no install', async () => {
+  const { runs } = orphanRuns();
+  const file = path.join(runs, '7.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), enrollmentAt: '2026-01-02T03:04:05.500Z' }));
+  const sent = [];
+  await A.sweep(runs, { send: async (seat, body) => { sent.push(body); return true; } });
+  assert.ok(sent[0].startsWith('[run 7 deploy ios] outcome UNKNOWN — '), 'ENTER: the sweep sent the unknown result');
+  assert.ok(sent[0].includes('owner enrollment required'), sent[0]);
+  assert.doesNotMatch(sent[0], /installed/);
+});
 
 const runToResult = async (f, extra, ctx = 'ios', seq = 1) => {
   const r = await launch({ ...f.env, ...extra }, { ctx, verb: 'deploy', args: '' });

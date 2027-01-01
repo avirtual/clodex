@@ -17,7 +17,8 @@ const DEST = 'user@box';
 const TOKEN = 'tok-made-up-1';
 const ID1 = '11111111-1111-4111-8111-111111111111';
 const AT = '2027-01-15T08:01:00.000Z';
-const BODY_7 = 'Admin run 7, requested by seat hand-1, installed node "box" but could not confirm authenticated access. '
+const BODY_7 = 'At the end of admin run 7, requested by seat hand-1, the saved context "box" held no wire token, so access with a token was not confirmed. '
+  + 'The run may have failed; its result says how it ended. '
   + 'Check that "box" still names the SSH destination you intend. '
   + 'If it does, enroll it from your terminal: clodexctl patch node --read-wire-token -- box';
 const KEY_7911 = '7ff24064d5b17da16636848fb763857860f1165e87b74d556aa48fa39a6c6a2f';
@@ -216,6 +217,13 @@ test('ctl-admin-notes N5: a store that throws keeps the row, and the next pass w
   broken = false;
   r.notes.pass();
   assert.deepStrictEqual([r.rows().length, r.osNotes.length, r.notifications.list().map((n) => n.body)], [0, 1, [BODY_7]]);
+});
+
+test('ctl-admin-notes: the note names the run, the seat, the context and the command, and claims no install', () => {
+  for (const part of ['admin run 7', 'seat hand-1', '"box"', 'clodexctl patch node --read-wire-token -- box']) {
+    assert.ok(BODY_7.includes(part), part);
+  }
+  assert.doesNotMatch(BODY_7, /installed/);
 });
 
 test('ctl-admin-notes N6: a missing runs folder is no record', () => {

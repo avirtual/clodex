@@ -23,7 +23,7 @@ const SWEEP_LOCKS = 50;
 const SWEEP_RESULTS = 20;
 const FROM = 'ctl-admin';
 const RUN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const ENROLLMENT_NOTE = 'installed; owner enrollment required. At the end of this run the context it saved held no wire token, so access with a token was not confirmed. '
+const ENROLLMENT_NOTE = 'owner enrollment required. At the end of this run the saved context of this name held no wire token, so access with a token was not confirmed. '
   + 'Another run through this command cannot read the token; the owner reads it from a terminal.';
 
 const V = 'value';

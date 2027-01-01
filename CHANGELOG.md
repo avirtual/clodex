@@ -14,7 +14,7 @@ blocks a release.
 ## Unreleased
 
 - **clodexctl: the command `deploy node <name> --ssh` and an `upgrade` over ssh print for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
-- **`deploy node --ssh -o json`, and an `upgrade` over ssh with `-o json`, now emit `enrollment-required` for the run's own context when the install made a new wire token and the run then fails, too.** It is sent once when the saved context for this destination and port holds no token at the end of the run. A `deploy` or `upgrade` run through the admin exec command records it like that of a finished run, so the inbox note follows whatever the exit code.
+- **`deploy node --ssh -o json`, and an `upgrade` over ssh with `-o json`, now emit `enrollment-required` for the run's own context when the install made a new wire token and the run then fails, too.** It is sent once when the saved context for this destination and port holds no token at the end of the run. A `deploy` or `upgrade` run through the admin exec command records it like that of a finished run, so the inbox note follows whatever the exit code. The run's result and the inbox note no longer say the node was installed: they say that the saved context holds no wire token and that access with a token was not confirmed.
 
 ## 5.326.0 — 2027-01-01
 
