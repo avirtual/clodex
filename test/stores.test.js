@@ -3635,6 +3635,33 @@ test('uiSettings: every destination the Peers dialog accepts is a peer the store
   } finally { cleanup(); }
 });
 
+test('uiSettings: a URL peer with an upper-case scheme is kept, as typed', () => {
+  const table = [
+    ['http://host:7900', 'url'],
+    ['https://host', 'url'],
+    ['HTTPS://host', 'url'],
+    ['Http://host:7900', 'url'],
+    ['ftp://host', 'error'],
+  ];
+  assert.ok(table.some(([dest]) => dest === 'HTTPS://host'), 'ENTER: the upper-case row is in the table');
+  const peers = [];
+  for (const [dest, expected] of table) {
+    const cls = classifyPeerDest(dest);
+    assert.strictEqual(cls.kind, expected, dest);
+    if (expected === 'error') continue;
+    peers.push({ id: dest, label: dest, url: cls.url, remotePort: 7900 });
+  }
+  const { stores, cleanup } = freshStores();
+  try {
+    stores.uiSettings.set({ peers });
+    const saved = stores.uiSettings.get().peers;
+    assert.deepStrictEqual(saved.map((p) => p.id),
+      ['http://host:7900', 'https://host', 'HTTPS://host', 'Http://host:7900']);
+    assert.deepStrictEqual(saved.map((p) => p.url),
+      ['http://host:7900', 'https://host', 'HTTPS://host', 'Http://host:7900']);
+  } finally { cleanup(); }
+});
+
 test('uiSettings: an az block round-trips — reachable ONLY here (no dest syntax)', () => {
   const { stores, cleanup } = freshStores();
   try {

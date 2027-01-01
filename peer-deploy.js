@@ -186,12 +186,12 @@ function classifyPeerDest(raw) {
   if (/^ssm:/i.test(s)) {
     const target = s.slice(4).trim();
     if (!target) return { kind: 'error', error: 'ssm: needs a target — e.g. ssm:i-0abc123def456789 (an instance id or an SSM managed-instance id).' };
-    // ECS/Fargate is a CLUSTER/FAMILY spec resolved to a task at CONNECT time
-    // (two aws reads). The tunnel supervisor is synchronous today, so say that
-    // plainly instead of accepting a destination that would never dial.
     if (target.startsWith('-')) {
       return { kind: 'error', error: 'This SSM target begins with a hyphen. Example: ssm:i-0abc123def456789' };
     }
+    // ECS/Fargate is a CLUSTER/FAMILY spec resolved to a task at CONNECT time
+    // (two aws reads). The tunnel supervisor is synchronous today, so say that
+    // plainly instead of accepting a destination that would never dial.
     if (target.includes('/')) {
       return { kind: 'error', error: 'ECS/Fargate targets (CLUSTER/FAMILY) are not supported for peers yet — use a plain instance id, or the clodexctl CLI, which resolves ECS at connect time.' };
     }

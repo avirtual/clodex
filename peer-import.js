@@ -31,6 +31,7 @@
 
 const crypto = require('crypto');
 const { redactUrl, shownLabel } = require('./url-credentials');
+const { assertSshDestination } = require('./ssh-run');
 const { load, contextsPath } = require('./cli/src/contexts');
 // The kind table lives with the supervisor that dials these blocks, so "which
 // cloud kinds can a peer hold, and which fields identify the destination" has
@@ -44,7 +45,7 @@ const { CLOUD_KINDS } = require('./peer-tunnel');
 // exports only initStores), so the apply path verifies by READING BACK what the
 // store kept rather than trusting either copy — a candidate that previewed `add`
 // and is missing from the read-back is a reported failure, not a silent one.
-const URL_RE = /^https?:\/\//;
+const URL_RE = /^https?:\/\//i;
 const SSH_RE = /^[a-zA-Z0-9._@-]{1,128}$/;
 
 // Classify one contexts entry for import. Returns { kind, transport } for
@@ -62,6 +63,7 @@ function classifyEntry(entry) {
   }
   if (entry.ssh != null) {
     const ssh = String(entry.ssh);
+    try { assertSshDestination(ssh); } catch (e) { return { kind: null, reason: e.message }; }
     if (!SSH_RE.test(ssh)) return { kind: null, reason: `ssh host "${ssh}" is outside the characters a peer accepts ([a-zA-Z0-9._@-], up to 128)` };
     return { kind: 'ssh', transport: { sshHost: ssh } };
   }

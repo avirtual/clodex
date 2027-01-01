@@ -364,7 +364,7 @@ function sanitizePeers(raw, prior) {
   const seen = new Set();
   for (const p of raw) {
     if (!p || typeof p.id !== 'string' || seen.has(p.id)) continue;
-    const url = typeof p.url === 'string' && /^https?:\/\//.test(p.url) ? p.url : null;
+    const url = typeof p.url === 'string' && /^https?:\/\//i.test(p.url) ? p.url : null;
     const sshHost = typeof p.sshHost === 'string' && /^[a-zA-Z0-9._@-]{1,128}$/.test(p.sshHost) ? p.sshHost : null;
     let cloud = null;
     for (const kind of Object.keys(PEER_CLOUD_KINDS)) {

@@ -127,14 +127,6 @@ function ownerKey(owner) {
 // `port: u.port || 80` for good measure, so even a scheme-only https URL went to
 // the cleartext port (F001).
 //
-// The acceptance half was never in doubt — peer-import.js:59 admits https://
-// explicitly, peer-deploy.js:214 classifies it as a url, and
-// test/peer-deploy.test.js:277 pins that. The CLI's own client against the same
-// wire got it right (cli/src/client.js:105). Two first-party clients, one wire,
-// and only one of them kept TLS — because acceptance and dialling were tested in
-// different files and the SEAM between them was owned by nothing. It is owned by
-// test/peer-url-seam.test.js now.
-//
 // Ports: 443 for https, 80 for http, matching what a browser would do with the
 // same URL. Returns the request options both dial sites need, so neither can
 // drift from the other again.
