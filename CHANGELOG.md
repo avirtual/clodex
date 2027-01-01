@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.328.8 — 2027-01-01
+
 - `clodexctl deploy node --fargate` now stops with an error, before it runs any `aws` command, when the full path of the Claude token file (`--token-file`, or the file `CLODEX_CLAUDE_TOKEN_FILE` names) holds a dollar sign. The token file is handed to the `aws` CLI as a `file://` path, and the `aws` CLI expands variables in such a path. The message says to use a file whose full path has no dollar sign. `clodexctl upgrade node` on a fargate context refuses such a file too.
 
 ## 5.328.7 — 2027-01-01
