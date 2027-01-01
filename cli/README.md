@@ -349,10 +349,12 @@ and `flavor`.
 Helm is the recorded deploy flavor `helm`, or a kubectl context that records no
 flavor: the release is then the name after `svc/` in its target, or the context's
 own name for any other target, and the namespace is the transport's, or `clodex` when
-it has none, as `upgrade node` does, and the text output says so. Fargate is the recorded
+it has none. `upgrade node` infers the same release and namespace, and the text output
+prints the inference. Fargate is the recorded
 flavor `fargate`; a record with no stack name is for the stack of the context's own name.
-Both are read only over the flavor's own transport and no other: `kubectl` for helm,
-`ssm` with `ecs` for fargate. A helm release that was installed with its own secret
+The helm secret is read with `kubectl`, the fargate secret with `aws` from Secrets
+Manager. Neither is read unless the flavor's transport is the only one the context has:
+`kubectl` for helm, `ssm` with `ecs` for fargate. A helm release that was installed with its own secret
 (`secrets.existingSecret`) is read only when that secret has the name
 `<release>-secrets`. A context that is not ssh, helm or fargate is refused before
 anything is run.

@@ -1109,6 +1109,33 @@ test('deploy fargate without enrollment: a first deploy saves the context withou
   assert.deepStrictEqual(r.enrollment, ENROLLMENT);
 });
 
+const OF_OTHER_STACK = { ...TOKENLESS, token: 'tok-made-up-stack', deploy: { ...TOKENLESS.deploy, stack: 'other' } };
+const NOT_FORCED = UPGRADE_ARGV.filter((a) => a !== '--force');
+const KEPT_ROWS = [
+  {
+    title: 'a kept context of another stack is not named in the event', contexts: { s: OF_OTHER_STACK }, argv: NOT_FORCED,
+    saved: OF_OTHER_STACK, sent: [null], name: null,
+    stderr: 'clodexctl: stack deployed; owner enrollment required: the node refused a call without a wire token, and this run saved no context for it (name "s" exists). Run the deploy again with --force to overwrite that one\n',
+  },
+  {
+    title: 'a run with --no-ctx names no context in the event', contexts: null, argv: [...UPGRADE_ARGV, '--no-ctx'],
+    saved: undefined, sent: [null], name: null,
+    stderr: 'clodexctl: stack deployed; owner enrollment required: the node refused a call without a wire token, and this run saved no context (--no-ctx). Run the deploy again without --no-ctx\n',
+  },
+  {
+    title: 'a kept context of this stack is named in the event', contexts: { s: { ...TOKENLESS, token: 'tok-made-up-held' } }, argv: NOT_FORCED,
+    saved: { ...TOKENLESS, token: 'tok-made-up-held' }, sent: ['tok-made-up-held'], name: 's', stderr: ENROLL_TEXT,
+  },
+];
+for (const row of KEPT_ROWS) {
+  test(`deploy fargate without enrollment: ${row.title}`, async () => {
+    const r = await tierRun({ contexts: row.contexts, argv: row.argv });
+    assert.ok(r.events.some((e) => e.type === 'context' && e.action === 'skipped'), 'ENTER: no context was saved');
+    assert.deepStrictEqual(r.enrollment, [{ type: 'enrollment-required', name: row.name }]);
+    assert.deepStrictEqual([r.stderr, r.code, r.saved, r.sent], [row.stderr, 4, row.saved, row.sent]);
+  });
+}
+
 const WAIT_ROWS = [
   { title: 'without enrollment: a 401 ends the wait after one try', env: NO_ENROLL, statuses: [401, 200], hits: 1, slept: [], code: 4, enrollment: ENROLLMENT },
   { title: 'without enrollment: an error that is no 401 is still retried', env: NO_ENROLL, statuses: [503, 503, 200], hits: 3, slept: [5000, 5000], code: 0, enrollment: [] },

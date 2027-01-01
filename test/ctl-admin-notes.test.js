@@ -44,7 +44,7 @@ function rig({ contexts = { box: { ssh: DEST, remotePort: 7911 } }, over = {} } 
   r.record = (n, rec) => fs.writeFileSync(path.join(runsDir, `${n}.json`), JSON.stringify({ hostRun: ID1, ctx: 'box', outcome: 'running', ...rec }));
   r.rows = () => (fs.existsSync(rowsFile) ? JSON.parse(fs.readFileSync(rowsFile, 'utf8')) : []);
   r.words = () => lines.map((l) => l.split(' ').pop());
-  r.notes = createCtlAdminNotes({
+  const deps = {
     rowsFile, runsDir,
     loadContexts: () => contextsFileLib.loadOrEmpty(contextsFile, { readOnly: true }),
     notifications: { add: (n) => notifications.add(n) },
@@ -61,7 +61,9 @@ function rig({ contexts = { box: { ssh: DEST, remotePort: 7911 } }, over = {} } 
     },
     clearTimeout: (t) => { r.cleared += 1; r.timers = r.timers.filter((x) => x !== t); },
     ...over,
-  });
+  };
+  r.restart = () => { r.notes = createCtlAdminNotes(deps); };
+  r.restart();
   r.fire = () => { const t = r.timers.shift(); t.fn(); };
   r.open = (ctx = 'box') => r.notes.open({ seat: 'hand-1', ctx, verb: 'deploy' });
   return r;
@@ -582,8 +584,209 @@ for (const name of ['rowsFile', 'runsDir', 'loadContexts', 'notifications', 'not
   });
 }
 
+const HELM_BLOCK = { flavor: 'helm', release: 'rel-made-up', namespace: 'ns-made-up', kubeContext: 'kc-made-up' };
+const HELM = { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up', context: 'kc-made-up' }, webPort: 8080, deploy: HELM_BLOCK };
+const FARGATE_BLOCK = { flavor: 'fargate', stack: 'stack-made-up', region: 'reg-made-up', profile: 'prof-made-up' };
+const FARGATE = { ssm: { ecs: 'clu-made-up/stack-made-up-node', region: 'reg-made-up', profile: 'prof-made-up' }, webPort: 8080, deploy: FARGATE_BLOCK };
+const CLOUD_SECRETS = ['tok-made-up', 'rel-made-up', 'ns-made-up', 'kc-made-up', 'stack-made-up', 'reg-made-up', 'prof-made-up', 'clu-made-up'];
+const BODY_HELM = 'At the end of admin run 7, requested by seat hand-1, the node did not accept what the saved context "box" held, which is either no wire token or one the node refused. '
+  + 'The run may have failed or changed nothing; its result says how it ended. '
+  + 'Check that "box" still names the helm release you intend. '
+  + 'If it does, read the node\'s wire token into it from your terminal: clodexctl patch node --read-wire-token -- box';
+const BODY_FARGATE = 'At the end of admin run 7, requested by seat hand-1, the node did not accept what the saved context "box" held, which is either no wire token or one the node refused. '
+  + 'The run may have failed or changed nothing; its result says how it ended. '
+  + 'Check that "box" still names the stack you intend. '
+  + 'If it does, read the node\'s wire token into it from your terminal: clodexctl patch node --read-wire-token -- box';
+const CLOUD_KEYS = ['id', 'seat', 'ctx', 'verb', 'startedAt', 'salt', 'destKey', 'launcherEnded', 'flavor', 'hadToken'];
+
+const CLOUD_OPENS = [
+  {
+    name: 'a helm entry with a block and a token', entry: { ...HELM, token: 'tok-made-up-1' }, flavor: 'helm', hadToken: true,
+    destKey: '2f1e00592b77992389de3071ee809d3143c0278d0055485d7f3cab9c24784379',
+  },
+  {
+    name: 'a helm entry without a block, svc target', entry: { kubectl: HELM.kubectl }, flavor: 'helm', hadToken: false,
+    destKey: '2f1e00592b77992389de3071ee809d3143c0278d0055485d7f3cab9c24784379',
+  },
+  {
+    name: 'a helm entry without a block, pod target, no namespace, no kube context', entry: { kubectl: { target: 'pod/x' } }, flavor: 'helm', hadToken: false,
+    destKey: 'ae74e291177e4cb6c259c45103fb1ea793b9dae920c66efcc0d61b6520c66263',
+  },
+  {
+    name: 'a fargate entry with a stack', entry: FARGATE, flavor: 'fargate', hadToken: false,
+    destKey: '3d72adc89115e1c983977c395b8bd9bf5d09b7100b3bf676f6dea349fb9a5239',
+  },
+  {
+    name: 'a fargate entry without a stack, with a token',
+    entry: { ssm: FARGATE.ssm, token: 'tok-made-up-1', deploy: { flavor: 'fargate', region: 'reg-made-up' } }, flavor: 'fargate', hadToken: true,
+    destKey: '5768a8fab5f9ede27fd408f807861784625df06089b895fb853714be89a3e47d',
+  },
+];
+for (const row of CLOUD_OPENS) {
+  test(`ctl-admin-notes N13: open writes a row for ${row.name}, and none of its values`, () => {
+    const r = rig({ contexts: { box: row.entry } });
+    assert.strictEqual(r.notes.open({ seat: 'hand-1', ctx: 'box', verb: 'upgrade' }), ID1);
+    assert.deepStrictEqual(Object.keys(r.rows()[0]), CLOUD_KEYS);
+    assert.deepStrictEqual(r.rows(), [{
+      id: ID1, seat: 'hand-1', ctx: 'box', verb: 'upgrade', startedAt: 1800000000000,
+      salt: 'abababababababababababababababab', destKey: row.destKey, launcherEnded: false, flavor: row.flavor, hadToken: row.hadToken,
+    }]);
+    const text = fs.readFileSync(r.rowsFile, 'utf8');
+    assert.deepStrictEqual(CLOUD_SECRETS.filter((s) => text.includes(s)), []);
+    assert.deepStrictEqual([r.armed, r.lines], [1, []]);
+  });
+}
+
+const checkCloud = (before, after) => {
+  const r = rig({ contexts: { box: before } });
+  assert.strictEqual(r.open(), ID1, 'ENTER: the row was opened');
+  r.record(7, { outcome: 'failed', exitCode: 4, enrollmentAt: AT });
+  r.saveContexts(after ? { box: after } : { other: before });
+  r.notes.pass();
+  assert.deepStrictEqual(r.rows(), []);
+  return { words: r.words(), bodies: r.notifications.list().map((n) => n.body), os: r.osNotes };
+};
+
+const SAME_DEPLOYMENT = [
+  {
+    name: 'helm deploy on a record without a block', body: BODY_HELM,
+    before: { kubectl: { target: 'pod/x', namespace: 'ns-made-up', context: 'kc-made-up' }, remotePort: 7911 },
+    after: {
+      kubectl: { target: 'svc/box', namespace: 'ns-made-up', context: 'kc-made-up' }, remotePort: 7911, webPort: 8080,
+      deploy: { flavor: 'helm', release: 'box', namespace: 'ns-made-up', kubeContext: 'kc-made-up' },
+    },
+  },
+  {
+    name: 'helm deploy on a record that names no namespace and no kube context', body: BODY_HELM,
+    before: { kubectl: { target: 'svc/box' } },
+    after: {
+      kubectl: { target: 'svc/box', namespace: 'clodex', context: 'kc-made-up' }, webPort: 8080,
+      deploy: { flavor: 'helm', release: 'box', namespace: 'clodex', kubeContext: 'kc-made-up' },
+    },
+  },
+  {
+    name: 'helm upgrade on a record with a block', body: BODY_HELM,
+    before: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up', context: 'kc-made-up' }, deploy: { flavor: 'helm', release: 'rel-made-up', namespace: 'ns-made-up', kubeContext: 'kc-made-up' } },
+    after: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up', context: 'kc-made-up' }, webPort: 8080, deploy: { flavor: 'helm', release: 'rel-made-up', namespace: 'ns-made-up', kubeContext: 'kc-made-up' } },
+  },
+  {
+    name: 'helm upgrade on a record without a block', body: BODY_HELM,
+    before: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up' } },
+    after: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up', context: 'kc-made-up' }, webPort: 8080, deploy: { flavor: 'helm', release: 'rel-made-up', namespace: 'ns-made-up', kubeContext: 'kc-made-up' } },
+  },
+  {
+    name: 'fargate upgrade on a whole record', body: BODY_FARGATE,
+    before: { ssm: { ecs: 'old/stack-made-up-node' }, deploy: { flavor: 'fargate', stack: 'stack-made-up', region: 'reg-made-up', profile: 'prof-made-up' } },
+    after: { ssm: { ecs: 'clu-made-up/stack-made-up-node', region: 'reg-made-up', profile: 'prof-made-up' }, webPort: 8080, deploy: { flavor: 'fargate', stack: 'stack-made-up', region: 'reg-made-up', profile: 'prof-made-up' } },
+  },
+  {
+    name: 'fargate upgrade on a record that names no stack and no region', body: BODY_FARGATE,
+    before: { ssm: { ecs: 'box/box-node' }, deploy: { flavor: 'fargate' } },
+    after: { ssm: { ecs: 'box/box-node', region: 'reg-made-up' }, webPort: 8080, deploy: { flavor: 'fargate', stack: 'box', region: 'reg-made-up' } },
+  },
+];
+for (const row of SAME_DEPLOYMENT) {
+  test(`ctl-admin-notes N14: what a ${row.name} writes back is the same deployment`, () => {
+    assert.deepStrictEqual(checkCloud(row.before, row.after), {
+      words: ['noted'], bodies: [row.body],
+      os: [{ title: 'Clodex', body: 'Admin run on "box" could not confirm authenticated access. Details are in Requests.', silent: false }],
+    });
+  });
+}
+
+const withBlock = (entry, over) => ({ ...entry, deploy: { ...entry.deploy, ...over } });
+const AS_SSH = { ssh: DEST, remotePort: 7911 };
+const CLOUD_CHECKS = [
+  { name: 'helm, context removed', before: HELM, after: null, word: 'removed' },
+  { name: 'helm, another release', before: HELM, after: withBlock(HELM, { release: 'rel-other' }), word: 'moved' },
+  { name: 'helm, another namespace', before: HELM, after: withBlock(HELM, { namespace: 'ns-other' }), word: 'moved' },
+  { name: 'helm, another kube context', before: HELM, after: withBlock(HELM, { kubeContext: 'kc-other' }), word: 'moved' },
+  { name: 'helm, no kube context any more', before: HELM, after: { kubectl: { target: 'svc/rel-made-up', namespace: 'ns-made-up' } }, word: 'moved' },
+  { name: 'helm, turned into ssh', before: HELM, after: AS_SSH, word: 'moved' },
+  { name: 'helm, turned into fargate', before: HELM, after: FARGATE, word: 'moved' },
+  { name: 'helm, no token then and one now', before: HELM, after: { ...HELM, token: 'tok-made-up-1' }, word: 'enrolled' },
+  { name: 'helm, no token then and none now', before: HELM, after: HELM, word: 'noted', bodies: [BODY_HELM] },
+  { name: 'helm, a token then and a token now', before: { ...HELM, token: 'tok-made-up-1' }, after: { ...HELM, token: 'tok-made-up-2' }, word: 'noted', bodies: [BODY_HELM] },
+  { name: 'helm, a token then and none now', before: { ...HELM, token: 'tok-made-up-1' }, after: HELM, word: 'noted', bodies: [BODY_HELM] },
+  { name: 'fargate, context removed', before: FARGATE, after: null, word: 'removed' },
+  { name: 'fargate, another stack', before: FARGATE, after: withBlock(FARGATE, { stack: 'stack-other' }), word: 'moved' },
+  { name: 'fargate, another region', before: FARGATE, after: withBlock(FARGATE, { region: 'reg-other' }), word: 'moved' },
+  { name: 'fargate, another profile', before: FARGATE, after: withBlock(FARGATE, { profile: 'prof-other' }), word: 'moved' },
+  { name: 'fargate, turned into ssh', before: FARGATE, after: AS_SSH, word: 'moved' },
+  { name: 'fargate, no token then and one now', before: FARGATE, after: { ...FARGATE, token: 'tok-made-up-1' }, word: 'enrolled' },
+  { name: 'fargate, no token then and none now', before: FARGATE, after: FARGATE, word: 'noted', bodies: [BODY_FARGATE] },
+  { name: 'fargate, a token then and a token now', before: { ...FARGATE, token: 'tok-made-up-1' }, after: { ...FARGATE, token: 'tok-made-up-1' }, word: 'noted', bodies: [BODY_FARGATE] },
+  { name: 'fargate, a token then and none now', before: { ...FARGATE, token: 'tok-made-up-1' }, after: FARGATE, word: 'noted', bodies: [BODY_FARGATE] },
+  { name: 'ssh, turned into helm', before: AS_SSH, after: HELM, word: 'moved' },
+];
+for (const row of CLOUD_CHECKS) {
+  test(`ctl-admin-notes N15: ${row.name} ends as ${row.word}`, () => {
+    const { words, bodies, os } = checkCloud(row.before, row.after);
+    assert.deepStrictEqual([words, bodies, os.length], [[row.word], row.bodies || [], (row.bodies || []).length]);
+  });
+}
+
+test('ctl-admin-notes N15: a cloud run that ended without the fact writes no note, whatever its exit code', () => {
+  const r = rig({ contexts: { box: HELM } });
+  r.open();
+  r.record(7, { outcome: 'failed', exitCode: 4 });
+  r.notes.pass();
+  assert.deepStrictEqual([r.words(), r.notifications.list(), r.osNotes], [['no-event'], [], []]);
+});
+
+test('ctl-admin-notes N16: a cloud row opened before a restart gives one note after it, and a second pass adds none', () => {
+  const r = rig({ contexts: { box: { ...FARGATE, token: 'tok-made-up-1' } } });
+  assert.strictEqual(r.open(), ID1);
+  r.notes.stop();
+  r.record(7, ENDED);
+  r.restart();
+  r.notes.pass();
+  assert.deepStrictEqual([r.notifications.list().map((n) => n.body), r.rows()], [[BODY_FARGATE], []]);
+  r.notes.pass();
+  assert.deepStrictEqual([r.notifications.list().length, r.osNotes.length, r.words()], [1, 1, ['noted']]);
+});
+
+const ROW_V5327 = '{"id":"11111111-1111-4111-8111-111111111111","seat":"hand-1","ctx":"box","verb":"deploy","startedAt":1800000000000,'
+  + '"salt":"abababababababababababababababab","destKey":"7ff24064d5b17da16636848fb763857860f1165e87b74d556aa48fa39a6c6a2f","launcherEnded":false}';
+for (const row of [
+  { name: 'no token', entry: { ssh: DEST, remotePort: 7911 }, word: 'noted', bodies: [BODY_7] },
+  { name: 'a token', entry: { ssh: DEST, remotePort: 7911, token: 'tok-made-up-1' }, word: 'enrolled', bodies: [] },
+]) {
+  test(`ctl-admin-notes N17: a row of v5.327.0 on a context with ${row.name} ends as ${row.word}`, () => {
+    const r = rig({ contexts: { box: row.entry } });
+    fs.writeFileSync(r.rowsFile, `[${ROW_V5327}]`);
+    r.record(7, ENDED);
+    r.notes.pass();
+    assert.deepStrictEqual([r.words(), r.notifications.list().map((n) => n.body), r.rows()], [[row.word], row.bodies, []]);
+  });
+}
+
+const ID2 = '22222222-1111-4111-8111-111111111111';
+for (const damage of [
+  { name: 'whose seat is two dots', fields: { seat: '..' } },
+  { name: 'whose ctx is -h', fields: { ctx: '-h' } },
+  { name: 'whose ctx is __proto__', fields: { ctx: '__proto__' } },
+  { name: 'of an unknown flavor', fields: { flavor: 'docker', hadToken: false } },
+  { name: 'of a flavor without the token fact', fields: { flavor: 'helm' } },
+  { name: 'of no flavor with the token fact', fields: { hadToken: true } },
+]) {
+  test(`ctl-admin-notes N18: a row ${damage.name} is skipped, and the other row is still decided`, () => {
+    const r = rig({ contexts: allContexts() });
+    const good = JSON.parse(ROW_V5327);
+    const bad = { ...good, id: ID2, ...damage.fields };
+    fs.writeFileSync(r.rowsFile, JSON.stringify([bad, good]));
+    fs.writeFileSync(path.join(r.runsDir, '8.json'), JSON.stringify({ ...ENDED, hostRun: ID2, ctx: bad.ctx }));
+    r.notes.launcherEnded(ID1);
+    assert.deepStrictEqual(r.rows().map((x) => x.id), [ID1]);
+    fs.writeFileSync(r.rowsFile, JSON.stringify([bad, good]));
+    r.record(7, ENDED);
+    r.notes.pass();
+    assert.deepStrictEqual([r.words(), r.notifications.list().map((n) => n.body), r.rows()], [['noted'], [BODY_7], []]);
+  });
+}
+
 test('ctl-admin-notes N12: no log line of this file holds the destination, the token or a folder', () => {
   assert.ok(allLines.length > 20 && allLines.some((l) => l.endsWith(': noted')), 'ENTER: lines were captured');
-  const secrets = [DEST, TOKEN, '7911', ...allRoots];
+  const secrets = [DEST, TOKEN, '7911', ...CLOUD_SECRETS, ...allRoots];
   assert.deepStrictEqual(allLines.filter((l) => secrets.some((s) => l.includes(s))), []);
 });

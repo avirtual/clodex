@@ -4,7 +4,8 @@ const nodeCrypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { writeAllSync, fsyncDir } = require('./fs-util');
-const { deployLocator } = require('./scripts/clodex-ctl-admin');
+const { releaseOf, stackOf } = require('./cli/src/deploy');
+const { deployLocator, recordFlavor } = require('./scripts/clodex-ctl-admin');
 const { HOST_NOTE_FROM } = require('./system-senders');
 
 const MINUTE = 60 * 1000;
@@ -22,14 +23,39 @@ const RECORD_FILE_RE = /^([1-9]\d*)\.json$/;
 const ROW_KEYS = ['id', 'seat', 'ctx', 'verb', 'startedAt', 'salt', 'destKey', 'launcherEnded'];
 const REQUIRED = ['rowsFile', 'runsDir', 'loadContexts', 'notifications', 'notifyOS', 'log'];
 const TAG = 'ctl-admin';
+const CLOUD = {
+  helm: { identityOf: releaseOf, filledByRun: 'kubeContext', deployment: 'helm release' },
+  fargate: { identityOf: stackOf, filledByRun: 'region', deployment: 'stack' },
+};
 
 const isName = (v) => typeof v === 'string' && NAME_RE.test(v);
 const isCtx = (v) => isName(v) && !RESERVED_CTX.has(v) && !v.startsWith('-');
-const isRow = (r) => !!r && typeof r === 'object' && ROW_KEYS.every((k) => Object.hasOwn(r, k)) && Number.isFinite(r.startedAt);
+const hasCloudKeys = (r) => Object.hasOwn(r, 'flavor') || Object.hasOwn(r, 'hadToken');
+const isRow = (r) => !!r && typeof r === 'object' && ROW_KEYS.every((k) => Object.hasOwn(r, k)) && Number.isFinite(r.startedAt)
+  && isName(r.seat) && isCtx(r.ctx)
+  && (!hasCloudKeys(r) || (Object.hasOwn(CLOUD, r.flavor) && typeof r.hadToken === 'boolean'));
+const hashOf = (parts) => nodeCrypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 
 function destKeyOf(salt, entry) {
   const port = String(Number(entry.remotePort || 7900));
-  return nodeCrypto.createHash('sha256').update(JSON.stringify([salt, entry.ssh, port])).digest('hex');
+  return hashOf([salt, entry.ssh, port]);
+}
+
+function cloudFlavorOf(entry) {
+  const flavor = entry && typeof entry === 'object' ? recordFlavor(entry) : null;
+  return Object.hasOwn(CLOUD, flavor) ? flavor : null;
+}
+
+function cloudKeysOf(salt, flavor, ctx, entry) {
+  const { identityOf, filledByRun } = CLOUD[flavor];
+  const identity = identityOf(entry, ctx);
+  if (!identity) return [];
+  return [identity, { ...identity, [filledByRun]: null }].map((id) => hashOf([salt, flavor, id]));
+}
+
+function isSameTarget(row, entry) {
+  if (row.flavor) return cloudFlavorOf(entry) === row.flavor && cloudKeysOf(row.salt, row.flavor, row.ctx, entry).includes(row.destKey);
+  return !!entry && typeof entry.ssh === 'string' && destKeyOf(row.salt, entry) === row.destKey;
 }
 
 function isSshEntry(ctx, entry) {
@@ -37,7 +63,13 @@ function isSshEntry(ctx, entry) {
   try { return deployLocator(ctx, entry).flags[0] === '--ssh'; } catch { return false; }
 }
 
-function noteBody(n, { seat, ctx }) {
+function noteBody(n, { seat, ctx, flavor }) {
+  if (flavor) {
+    return `At the end of admin run ${n}, requested by seat ${seat}, the node did not accept what the saved context "${ctx}" held, which is either no wire token or one the node refused. `
+      + `The run may have failed or changed nothing; its result says how it ended. `
+      + `Check that "${ctx}" still names the ${CLOUD[flavor].deployment} you intend. `
+      + `If it does, read the node's wire token into it from your terminal: clodexctl patch node --read-wire-token -- ${ctx}`;
+  }
   return `At the end of admin run ${n}, requested by seat ${seat}, the saved context "${ctx}" held no wire token, so access with a token was not confirmed. `
     + `The run may have failed; its result says how it ended. `
     + `Check that "${ctx}" still names the SSH destination you intend. `
@@ -206,8 +238,8 @@ function createCtlAdminNotes(deps) {
     if (!contexts) return;
     if (!Object.hasOwn(contexts, row.ctx)) { close(row, 'removed', n); return; }
     const entry = contexts[row.ctx];
-    if (!entry || typeof entry.ssh !== 'string' || destKeyOf(row.salt, entry) !== row.destKey) { close(row, 'moved', n); return; }
-    if (entry.token) { close(row, 'enrolled', n); return; }
+    if (!isSameTarget(row, entry)) { close(row, 'moved', n); return; }
+    if (entry.token && !row.hadToken) { close(row, 'enrolled', n); return; }
     writeNote(row, n);
   }
 
@@ -251,13 +283,18 @@ function createCtlAdminNotes(deps) {
       if (!VERBS.has(verb) || !isName(seat) || !isCtx(ctx)) return null;
       const contexts = contextsNow();
       if (!contexts) { log.warn(TAG, 'contexts-unreadable'); return null; }
-      if (!Object.hasOwn(contexts, ctx) || !isSshEntry(ctx, contexts[ctx])) return null;
+      if (!Object.hasOwn(contexts, ctx)) return null;
+      const entry = contexts[ctx];
+      const flavor = cloudFlavorOf(entry);
+      if (!flavor && !isSshEntry(ctx, entry)) return null;
       const rows = readRows();
       if (rows.length >= LIMITS.MAX_ROWS) { log.warn(TAG, 'rows-full'); return null; }
       const id = randomUUID();
       const salt = randomBytes(16).toString('hex');
-      const destKey = destKeyOf(salt, contexts[ctx]);
-      writeRows([...rows, { id, seat, ctx, verb, startedAt: now(), salt, destKey, launcherEnded: false }]);
+      const destKey = flavor ? cloudKeysOf(salt, flavor, ctx, entry)[0] : destKeyOf(salt, entry);
+      if (!destKey) return null;
+      const cloud = flavor ? { flavor, hadToken: !!entry.token } : {};
+      writeRows([...rows, { id, seat, ctx, verb, startedAt: now(), salt, destKey, launcherEnded: false, ...cloud }]);
       arm();
       return id;
     } catch {

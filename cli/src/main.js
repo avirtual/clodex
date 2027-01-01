@@ -404,7 +404,7 @@ async function dispatchDeploy(rest, flags, printer, io) {
   if (chosen.length > 1) throw new CliError(EXIT.USAGE, `deploy node ${name}: ${chosen.map((f) => `--${f.flag}`).join(' and ')} are mutually exclusive — pass exactly one (${DEPLOY_FLAVOR_USAGE})`);
   D.readWebPage(flags, chosen[0].flag);
   const wireGate = D.readWireGate(flags, chosen[0].flag);
-  const noEnroll = !!(io.env || process.env).CLODEX_DEPLOY_NO_ENROLL;
+  const noEnroll = D.noEnroll(io);
   if (noEnroll && wireGate === 'enroll') throw new CliError(EXIT.USAGE, "--wire-gate enroll is refused: CLODEX_DEPLOY_NO_ENROLL is set, so this run may not read a node's wire token into a context; nothing was run");
   await chosen[0].verb(D)({ printer, flags, args: [name], io, wireGate, enrollFirst: !noEnroll && chosen[0].flag === 'ssh' && wireGate === null });
   return EXIT.OK;

@@ -1696,20 +1696,38 @@ function startEntry(store, ctxName) {
   return store && Object.hasOwn(store.contexts, ctxName) ? store.contexts[ctxName] : null;
 }
 
-function isForRelease(entry, ctxName, { name, namespace, kubeContext, kubeContextGiven }) {
-  if (!entry) return false;
+function releaseOf(entry, ctxName) {
+  if (!entry) return null;
   const wire = inferDeployFromTransport(ctxName, { kubectl: entry.kubectl }) || {};
   const dep = entry.deploy && entry.deploy.flavor ? entry.deploy : wire;
-  if (dep.flavor !== 'helm') return false;
-  const savedContext = dep.kubeContext || wire.kubeContext;
-  return String(dep.release || wire.release || ctxName) === name
-    && String(dep.namespace || wire.namespace || DEFAULT_HELM_NAMESPACE) === namespace
-    && (savedContext ? String(savedContext) === kubeContext : !kubeContextGiven);
+  if (dep.flavor !== 'helm') return null;
+  const kubeContext = dep.kubeContext || wire.kubeContext;
+  return {
+    release: String(dep.release || wire.release || ctxName),
+    namespace: String(dep.namespace || wire.namespace || DEFAULT_HELM_NAMESPACE),
+    kubeContext: kubeContext ? String(kubeContext) : null,
+  };
+}
+
+function isForRelease(entry, ctxName, { name, namespace, kubeContext, kubeContextGiven }) {
+  const saved = releaseOf(entry, ctxName);
+  return !!saved && saved.release === name && saved.namespace === namespace
+    && (saved.kubeContext !== null ? saved.kubeContext === kubeContext : !kubeContextGiven);
+}
+
+function stackOf(entry, ctxName) {
+  const dep = entry && entry.deploy;
+  if (!dep || dep.flavor !== 'fargate') return null;
+  return {
+    stack: String(dep.stack || ctxName),
+    region: dep.region ? String(dep.region) : null,
+    profile: dep.profile ? String(dep.profile) : null,
+  };
 }
 
 function isForStack(entry, ctxName, stackName) {
-  const dep = entry && entry.deploy;
-  return !!dep && dep.flavor === 'fargate' && String(dep.stack || ctxName) === stackName;
+  const saved = stackOf(entry, ctxName);
+  return !!saved && saved.stack === stackName;
 }
 
 function inferredFlavorLine(ctxName, dep) {
@@ -2149,8 +2167,9 @@ async function deployHelmVerb({ printer, flags, args, io = {} }) {
     hello = await probe(entry, ctxToken, { spawnFn: io.spawnFn, execFn });
   } catch (e) {
     if (keepOnlyHeld && nodeRefused(e)) {
-      if (json) emit({ type: 'enrollment-required', name: ctxName });
-      throw enrollmentAfterDeploy({ done: releaseExists ? 'release upgraded' : 'release installed', ctxName, contextIsForNode: ctxSaved || wasForRelease, noCtx: !!flags['no-ctx'] });
+      const contextIsForNode = ctxSaved || wasForRelease;
+      if (json) emit({ type: 'enrollment-required', name: contextIsForNode ? ctxName : null });
+      throw enrollmentAfterDeploy({ done: releaseExists ? 'release upgraded' : 'release installed', ctxName, contextIsForNode, noCtx: !!flags['no-ctx'] });
     }
     if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
     else printer.line(`release "${name}" is live (helm --wait passed), but the wire did not answer through kubectl port-forward: ${e.message}`);
@@ -2550,8 +2569,9 @@ async function deployFargateVerb({ printer, flags, args, io = {} }) {
     hello = await probe(entry, ctxToken, { spawnFn: io.spawnFn, execFn, sleepFn: io.sleepFn, ...(keepOnlyHeld ? { stopOnRefusal: true } : {}) });
   } catch (e) {
     if (keepOnlyHeld && nodeRefused(e)) {
-      if (json) emit({ type: 'enrollment-required', name: ctxName });
-      throw enrollmentAfterDeploy({ done: 'stack deployed', ctxName, contextIsForNode: ctxSaved || wasForStack, noCtx: !!flags['no-ctx'] });
+      const contextIsForNode = ctxSaved || wasForStack;
+      if (json) emit({ type: 'enrollment-required', name: contextIsForNode ? ctxName : null });
+      throw enrollmentAfterDeploy({ done: 'stack deployed', ctxName, contextIsForNode, noCtx: !!flags['no-ctx'] });
     }
     if (json) emit({ type: 'error', reason: 'verify-failed', message: e.message });
     else printer.line(`stack "${stackName}" deployed, but the node did not answer over the SSM tunnel within ${Math.round(FARGATE_VERIFY_TIMEOUT_MS / 60000)}min: ${e.message}`);
@@ -2580,7 +2600,7 @@ module.exports = {
   runAws, ssmPreflight, ssmSendCommand, ssmPoll, ssmMarkerLines, parseHelloMarker, ssmVerifyHello, deploySsmVerb,
   HELM_TIMEOUT, DEFAULT_HELM_NAMESPACE, HELM_RELEASE_RE, K8S_NS_RE,
   helmChartPath, helmArgv, helmStatusArgs, releaseSecretArgs, runVendor, readReleaseToken, readStackToken, helmVerifyHello, deployHelmVerb,
-  TRANSPORT_KINDS, transportKind, inferDeployFromTransport, inferredFlavorLine,
+  TRANSPORT_KINDS, transportKind, inferDeployFromTransport, inferredFlavorLine, releaseOf, stackOf,
   ssaConflictHint,
   helmGetValuesArgs, parseCarriedValues, HELM_NEVER_CARRY,
   FARGATE_TEMPLATE, FARGATE_STACK_RE, FARGATE_PARAM_RE, FARGATE_VERIFY_TIMEOUT_MS, FARGATE_VERIFY_POLL_MS,
