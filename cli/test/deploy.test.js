@@ -55,12 +55,9 @@ test('buildPreamble: noWirescope (T49) adds CLODEX_NO_WIRESCOPE=1 — only with 
 
 test('installer: wirescope opt-out — CLODEX_NO_WIRESCOPE gates the drop-in + trims python deps', () => {
   const s = D.readScript();
-  // The env param the preamble sets, read into a normalized flag.
-  assert.match(s, /case "\$\{CLODEX_NO_WIRESCOPE:-\}" in 1\|true\|yes\|on\) WIRESCOPE_OFF=1;; esac/);
-  // Drop-in write is gated on the flag, and the flagless path REMOVES it
-  // (redeploy converges the node to the flag's state).
-  assert.match(s, /if \[ "\$WIRESCOPE_OFF" = "1" \]; then\n  printf '\[Service\]\\nEnvironment=CLODEX_WIRESCOPE=off\\n' > "\$WEB_DROPIN_DIR\/wirescope\.conf"/);
-  assert.match(s, /rm -f "\$WEB_DROPIN_DIR\/wirescope\.conf"/);
+  assert.ok(s.includes('\n    1|true|yes|on) asked=off-asked ;;\n    0|false|no|off) asked=on-asked ;;\n'));
+  assert.ok(s.includes('\n  off-asked|off-kept) WIRESCOPE_OFF=1 ;;\n  on-asked|on-default) WIRESCOPE_OFF=0 ;;\n'));
+  assert.ok(s.includes('\nwirescope_apply "$WIRESCOPE_MODE" "$WEB_DROPIN_DIR/wirescope.conf"\n'));
   // Sys-deps trim: the wirescope-only python venv/pip packages drop off both
   // families when the flag is set; python3 itself stays (node-gyp needs it).
   assert.match(s, /\[ "\$WIRESCOPE_OFF" = "1" \] && APT_PKGS="build-essential python3"/);
@@ -382,12 +379,12 @@ test('--wirescope is a boolean on deploy and upgrade: a plain word after it stay
   assert.strictEqual(JSON.parse(stdout).ctxName, 'x');
 });
 
-test('installer: only 1, true, yes and on are read as the wirescope off switch, in both script copies', () => {
+test('installer: one line reads CLODEX_NO_WIRESCOPE, in both script copies', () => {
   const root = path.join(__dirname, '..', '..');
   for (const copy of [['cli', 'deploy', 'clodex-deploy.sh'], ['peering', 'clodex-deploy.sh']]) {
     const lines = fs.readFileSync(path.join(root, ...copy), 'utf8').split('\n');
     assert.deepStrictEqual(lines.filter((l) => !l.startsWith('#') && l.includes('CLODEX_NO_WIRESCOPE')),
-      ['case "${CLODEX_NO_WIRESCOPE:-}" in 1|true|yes|on) WIRESCOPE_OFF=1;; esac'], copy.join('/'));
+      ['  case "${CLODEX_NO_WIRESCOPE:-}" in'], copy.join('/'));
   }
 });
 
