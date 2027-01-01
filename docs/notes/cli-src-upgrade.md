@@ -6,4 +6,4 @@ A node that does not answer must not stop the upgrade: that would block the very
 
 ## planHelm
 
-The release, namespace and kube context come from `releaseOf`, which `patch node --read-wire-token` and the deploy path also use: each field the deploy block lacks is taken from the kubectl transport. A second per-field order here would upgrade, and re-point the context to, another release than the one it reaches.
+The release, namespace and kube context come from `releaseOf`, which `patch node --read-wire-token` and the deploy path also use: a field the deploy block lacks is taken from the kubectl transport where that names it. A second per-field order here could upgrade, and re-point the context to, another release than the one it reaches.
