@@ -104,10 +104,10 @@ const UNRECOGNIZED_ROWS = [
     fs.symlinkSync(`${file}.real`, file);
   }],
   ['a link to nothing', (file) => fs.symlinkSync(`${file}.gone`, file)],
-  ['a file of mode 000', (file) => fs.writeFileSync(file, RECOGNIZED, { mode: 0o000 }), asRoot],
+  ['a file of mode 000', (file) => fs.writeFileSync(file, RECOGNIZED, { mode: 0o000 }), asRoot, true],
 ];
 
-for (const [name, make, skip = false] of UNRECOGNIZED_ROWS) {
+for (const [name, make, skip = false, sealed = false] of UNRECOGNIZED_ROWS) {
   for (const request of [undefined, '1', '0']) {
     test(`installer wirescope_mode: ${name}, with ${said(request)}, is unrecognized and left as it was`, { skip }, () => {
       const dir = mkTmpRoot('clodexctl-wirescope-');
@@ -117,7 +117,10 @@ for (const [name, make, skip = false] of UNRECOGNIZED_ROWS) {
       assert.ok(before.some(([n]) => n === 'wirescope.conf'), 'ENTER: something is at the path');
       assert.strictEqual(mode(file, request), 'unrecognized\n');
       assert.deepStrictEqual(snapshot(dir), before);
-      if (skip !== false) fs.chmodSync(file, 0o600);
+      if (sealed) {
+        fs.chmodSync(file, 0o600);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), RECOGNIZED);
+      }
     });
   }
 }
@@ -216,19 +219,24 @@ test('installer: a failed write and a failed removal of wirescope.conf each stop
   ]);
 });
 
-function decide(content, request, mac) {
+function decide(content, request, mac, absent) {
   const s = D.readScript();
   const from = s.indexOf('\nWIRESCOPE_CONF="') + 1;
   const to = s.indexOf('\nensure_node\n') + 1;
   assert.ok(from > 0 && to > from, 'ENTER: the decision was found before ensure_node');
-  const units = mkTmpRoot('clodexctl-wirescope-');
-  const file = path.join(units, 'clodex.service.d', 'wirescope.conf');
-  fs.mkdirSync(path.dirname(file));
+  const root = mkTmpRoot('clodexctl-wirescope-');
+  const units = absent === 'unit-dir' ? path.join(root, 'missing') : root;
+  const folder = path.join(units, 'clodex.service.d');
+  const file = path.join(folder, 'wirescope.conf');
+  if (absent === undefined) fs.mkdirSync(folder);
+  else assert.ok(!fs.existsSync(folder), 'ENTER: there is no drop-in folder');
+  if (absent === 'unit-dir') assert.ok(!fs.existsSync(units), 'ENTER: there is no unit folder');
   if (content !== null) fs.writeFileSync(file, content);
   const r = bash(`fail() { echo "::fail $1 $2"; exit 1; }\n${cutFn('wirescope_mode')}\n${s.slice(from, to)}echo "$WIRESCOPE_MODE $WIRESCOPE_OFF"`, [], {
     UNIT_DIR: units, IS_MAC: mac ? '1' : '0', ...(request === undefined ? {} : { CLODEX_NO_WIRESCOPE: request }),
   });
   assert.strictEqual(r.stderr, '');
+  if (absent !== undefined) assert.ok(!fs.existsSync(folder), 'the drop-in folder was not made');
   return r.stdout;
 }
 
@@ -244,16 +252,24 @@ const DECISION_ROWS = [
     `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`],
   ['no file and the variable maybe', null, 'maybe', false, '::fail preflight wirescope-choice-invalid\n'],
   ['another file and no variable', '# made up\n', undefined, false,
-    '::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot read it; move it away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again\n::fail preflight wirescope-dropin-unrecognized\n'],
+    '::log clodex.service.d/wirescope.conf is not the file this installer writes, or this user cannot open it or its folder; give this user access to both, or move the file away, or restore its two lines ([Service] and Environment=CLODEX_WIRESCOPE=off), then run again\n::fail preflight wirescope-dropin-unrecognized\n'],
   ['macOS, another file and no variable', '# made up\n', undefined, true, 'on-default 0\n'],
   ['macOS, the recognized file and no variable', RECOGNIZED, undefined, true, 'on-default 0\n'],
   ['macOS and the variable 1', null, '1', true, 'off-asked 1\n'],
   ['macOS and the variable 0', null, '0', true, 'on-asked 0\n'],
   ['macOS and the variable maybe', null, 'maybe', true, '::fail preflight wirescope-choice-invalid\n'],
+  ['no folder and no variable', null, undefined, false,
+    `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`, 'folder'],
+  ['no folder and the variable 1', null, '1', false,
+    `${LOG}asked for with --no-wirescope, to be written in the service step; --wirescope removes it\noff-asked 1\n`, 'folder'],
+  ['no folder and the variable 0', null, '0', false,
+    `${LOG}its removal was asked for with --wirescope; a file this host holds is to be removed in the service step\non-asked 0\n`, 'folder'],
+  ['a unit folder that does not exist and no variable', null, undefined, false,
+    `${LOG}this host holds none and no flag was given, so none is added\non-default 0\n`, 'unit-dir'],
 ];
 
-for (const [name, content, request, mac, want] of DECISION_ROWS) {
+for (const [name, content, request, mac, want, absent] of DECISION_ROWS) {
   test(`installer wirescope decision: ${name}`, () => {
-    assert.strictEqual(decide(content, request, mac), want);
+    assert.strictEqual(decide(content, request, mac, absent), want);
   });
 }
