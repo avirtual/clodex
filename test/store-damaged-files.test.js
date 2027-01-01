@@ -670,3 +670,24 @@ test('peer-snapshots.json: a ticket that left its first state and came back whil
   await poll('done');
   assert.strictEqual(told(), 1);
 });
+
+test('notifications.json: rows that are not objects are skipped, and a new note is saved beside the valid row', (t) => {
+  captureConsole(t);
+  const root = mkTmpRoot('clx-inbox-rows-');
+  t.after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });
+  const dir = path.join(root, 'ud');
+  fs.mkdirSync(dir, { recursive: true });
+  const { notifications } = freshStores(dir, path.join(root, 'reg'));
+  const file = path.join(dir, 'notifications.json');
+  fs.writeFileSync(file, '[null,7,"x",[],{"id":"keep01","from":"a","author":"agent","body":"made-up note","createdAt":1,"readAt":null}]');
+
+  const added = notifications.add({ from: 'b', body: 'yo' });
+  assert.strictEqual(typeof added.id, 'string');
+  assert.strictEqual(notifications.unreadCount(), 2);
+  const ids = notifications.page().items.map((n) => n.id);
+  assert.ok(ids.includes('keep01'), 'ENTER: the valid row is on the page');
+  assert.deepStrictEqual(ids.sort(), ['keep01', added.id].sort());
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  assert.strictEqual(onDisk.length, 2);
+  assert.deepStrictEqual(onDisk.map((n) => n.id), ['keep01', added.id]);
+});

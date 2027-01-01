@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A row of the inbox file that is not an object (for example `null`) is now skipped when the file is read. Before, one such row made every new inbox note fail and broke the unread count.
+
 ## 5.326.1 — 2027-01-01
 
 - **clodexctl: the command `deploy node <name> --ssh` and an `upgrade` over ssh print for reading a node's wire token now works for a context name that begins with `-`.** It is printed as `clodexctl patch node --read-wire-token -- <name>`. The old form put the name first, so `-h` showed help, `-o` was refused as an unknown output format and `--force` was refused by `patch node`.
