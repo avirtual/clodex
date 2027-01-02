@@ -49,10 +49,18 @@ subscriptions to keep alive); `DELETE` unregisters.
 
 Registration is by DIRECTORY, not by account_uuid, on purpose: the dir is what
 the consumer has at spawn time, and the account behind it can change (a
-re-login) without the consumer noticing — the registry re-reads `.claude.json`
-on every readout so the mapping follows the login.
+re-login) without the consumer noticing — every readout stats `.claude.json`
+and re-reads it when it changed, so the mapping follows the login.
+
+WHY THE ACCOUNT IS CACHED PER FILE. `.claude.json` also holds the CLI's
+`projects` table and reaches 43 MB here. Readouts run on the event loop (each
+`/_status`, each cached main-line request), so parsing the whole file there
+stalled every stream for over a second, and macOS keeps the freed 85 MB strings,
+which took the process to 4.4 GB. An unchanged file costs one stat; a changed
+one is scanned in chunks up to the account.
 """
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -67,6 +75,10 @@ _DEFAULT_DIR = os.path.join(os.path.expanduser("~"), ".claude")
 
 _REGISTRY = {}       # config_dir (abs, as registered) -> {"added_at": ts}
 _LOCK = threading.Lock()
+
+_ACCOUNT_KEY = b'\n  "oauthAccount": '
+_READ_CHUNK = 1 << 20
+_ACCOUNT_CACHE = {}
 
 store_mod.register_schema(
     "CREATE TABLE IF NOT EXISTS credential_store ("
@@ -108,14 +120,60 @@ def _dir_path(config_dir):
     return _DEFAULT_DIR if config_dir is None else config_dir
 
 
+def _stat_key(st):
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
+def _account_fields(o):
+    o = o or {}
+    return o.get("accountUuid"), o.get("emailAddress"), o.get("organizationUuid")
+
+
+def _scan_account(f):
+    """The account tuple from a binary `.claude.json` the CLI indented by two
+    spaces, or None when it has to be parsed whole. A JSON string cannot hold a
+    raw newline, so `_ACCOUNT_KEY` matches only the top-level key; the value
+    ends at the closing brace on that same indent, or on its own line when it
+    is not a multi-line object."""
+    tail = b""
+    while chunk := f.read(_READ_CHUNK):
+        buf = tail + chunk
+        at = buf.find(_ACCOUNT_KEY)
+        if at < 0:
+            tail = buf[-(len(_ACCOUNT_KEY) - 1):]
+            continue
+        buf = buf[at + len(_ACCOUNT_KEY):] + f.read(_READ_CHUNK)
+        if buf.startswith(b"{\n"):
+            value = buf[:buf.find(b"\n  }") + 4]
+        else:
+            value = buf.split(b"\n", 1)[0].rstrip().removesuffix(b",")
+        try:
+            return _account_fields(json.loads(value.decode("utf-8")))
+        except (ValueError, AttributeError):
+            return None
+    return None
+
+
 def account_of(config_dir):
     """(account_uuid, email, org_uuid) from `<dir>/.claude.json` oauthAccount,
-    or (None, None, None). Not secret; the CLI writes it at login."""
+    or (None, None, None). Not secret; the CLI writes it at login. Cached until
+    the file's mtime, size or inode changes; a file that is missing, unreadable
+    or malformed is not cached."""
+    path = os.path.join(_dir_path(config_dir), ".claude.json")
     try:
-        with open(os.path.join(_dir_path(config_dir), ".claude.json"),
-                  encoding="utf-8") as f:
-            o = (json.load(f) or {}).get("oauthAccount") or {}
-        return o.get("accountUuid"), o.get("emailAddress"), o.get("organizationUuid")
+        hit = _ACCOUNT_CACHE.get(path)
+        if hit and hit[0] == _stat_key(os.stat(path)):
+            return hit[1]
+        with open(path, "rb") as f:
+            key = _stat_key(os.fstat(f.fileno()))
+            account = _scan_account(f)
+            if account is None:
+                f.seek(0)
+                with io.TextIOWrapper(f, encoding="utf-8") as text:
+                    account = _account_fields(
+                        (json.load(text) or {}).get("oauthAccount"))
+        _ACCOUNT_CACHE[path] = (key, account)
+        return account
     except Exception:
         return None, None, None
 
@@ -166,9 +224,10 @@ def spawn_env(config_dir, base=None):
 
 def stores():
     """Every known store, default first, each `{config_dir, default, account_uuid,
-    email, org, keychain_service}`. Account fields re-read from disk on every
-    call (cheap: one small JSON) so a re-login is reflected without a
-    re-registration."""
+    email, org, keychain_service}`. Account fields follow the file on disk, so a
+    re-login is reflected without a re-registration. Runs on the event loop
+    against files of tens of MB, hence the per-file cache in `account_of`: an
+    unchanged store costs one stat."""
     with _LOCK:
         dirs = sorted(_REGISTRY, key=lambda d: _REGISTRY[d]["added_at"])
     out = []

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Proxy: the bundled wirescope is v0.6.93. The proxy no longer parses an account's whole Claude config file (`.claude.json`) each time it needs the account, which Clodex's regular status check asks of it. It now reads the account from a file once, and again only when the file's modification time, size or inode changes. Before, on a machine where those files had grown to about 40 MB, the proxy was measured blocked for up to 1.6 seconds at a time, about a third of a 40-second window, which stalls every agent's stream, and its memory reached 4.8 GB. The fix takes effect when Clodex is restarted.
+
 ## 5.328.12 — 2027-01-02
 
 - `clodexctl deploy node <stack> --fargate` over a stack that already exists now keeps the stack's cluster name, persistence, subnets, security group and public-address setting for every one of those flags that is not typed. Before, it sent the defaults and a fresh detection from the default VPC. A typed flag still wins. A stack that cannot be read, or that does not report one of those values, stops the run before anything changes. A first deploy is unchanged, and the documented defaults of `--persistent` and `--cluster` now apply to a first deploy only. `upgrade node` on a fargate node now stops when the stack does not report its cluster name, persistence, subnets, security group or public-address setting; before, it warned about missing subnets or a missing group and detected them. A flag typed on `upgrade node` supplies a value the stack does not report. The admin exec command still refuses `deploy` of a fargate context, and its message now says that a deploy could create a missing stack on the default VPC.
