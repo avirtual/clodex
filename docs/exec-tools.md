@@ -425,12 +425,13 @@ the container — let one terminal deploy stamp `deploy.flavor` first, or do not
 list that context. This tier refuses `deploy` and `upgrade` of an ssm context:
 an ssm deploy makes a new wire token for the node on every run, so this tier
 does not run one. `restart` of an ssm context stays.
-It also refuses `deploy` of a fargate context: none of the network flags is
-accepted here, so a `deploy` would set the network again from the default VPC.
-`upgrade` runs, and carries the cluster, `Persistent`, subnets, security group
-and public-IP setting that the live stack reports. When the stack reports no
-subnets or no security group, it warns and detects the missing ones from the
-default VPC.
+It also refuses `deploy` of a fargate context: a `deploy` creates a stack it
+does not find, with the network detected from the default VPC, and no network
+flag is accepted here. `upgrade` runs, and sends again the cluster,
+`Persistent`, subnets, security group and public-IP setting that the live stack
+reports. When the stack does not report one of them, the upgrade stops before
+anything changes and names the flag; that flag is not accepted here, so the
+operator runs that upgrade from a terminal.
 
 Every run is forced non-interactive: `deploy` gets `--force -o json` plus the
 record's locator, `upgrade` `-o json`, `restart node` `--ctx <ctx> [--wait|--cut-jobs] --force -o json`,

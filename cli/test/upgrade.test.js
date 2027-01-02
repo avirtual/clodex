@@ -1488,6 +1488,23 @@ test('fargate: an upgrade reads the stack parameters once and prints no kept lin
   assert.doesNotMatch(r.stdout, /kept from the stack|no volume/);
 });
 
+const { SubnetIds: _droppedSubnets, ...PRIOR_WITHOUT_SUBNETS } = PRIOR_PARAMS;
+for (const [title, params, sent, absent] of [
+  ['fargate: a typed --subnets supplies the value the stack does not report', PRIOR_WITHOUT_SUBNETS, ['SubnetIds=subnet-made-up-9', 'SecurityGroupId=sg-1'], []],
+  ['fargate: a typed --subnets replaces the value the stack reports', PRIOR_PARAMS, ['SubnetIds=subnet-made-up-9'], ['SubnetIds=subnet-a,subnet-b']],
+]) {
+  test(title, async () => {
+    const rec = {};
+    const r = await cli(['upgrade', 'node', 'clodex-node', '--subnets', 'subnet-made-up-9'], {
+      contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { params }),
+      probeVersion: reports('1.0.0'), probeFargate: answers(U.refVersion(U.fargatePinnedImage())), sleepFn: async () => {},
+    });
+    assert.strictEqual(r.code, EXIT.OK, r.stderr);
+    for (const value of sent) assert.ok(rec.deployArgs.includes(value), value);
+    for (const value of absent) assert.ok(!rec.deployArgs.includes(value), value);
+  });
+}
+
 test('upgrade refused saved token: no output of the rows above holds a token', () => {
   const all = heldOutput.join('');
   assert.ok(all.includes(NOTE), 'ENTER: the rows ran');

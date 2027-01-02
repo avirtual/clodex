@@ -253,7 +253,7 @@ function deployLocator(ctx, rec) {
     const ns = d.namespace ?? kubectl.namespace ?? 'clodex';
     return { flags: ['--helm', '--namespace', ns, ...opt('--kube-context', d.kubeContext ?? kubectl.context)] };
   }
-  if (flavor === 'fargate') refuse(`refused: context "${ctx}" is fargate: a deploy here would set its network again from the default VPC; use upgrade, which runs here`);
+  if (flavor === 'fargate') refuse(`refused: context "${ctx}" is fargate: a deploy here could create a missing stack on the default VPC; use upgrade, which runs here`);
   if (dep) refuse(`refused: context "${ctx}" records deploy flavor "${short(dep.flavor)}", which this tier does not deploy — the operator runs it from a terminal`);
   return refuse(`refused: context "${ctx}" records no deploy flavor and its ${transportLabel(rec)} transport names no installer — the operator runs the first deploy`);
 }
