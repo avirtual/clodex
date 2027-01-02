@@ -36,31 +36,52 @@ clodexctl deploy node clodex-node --fargate \
 clodexctl --ctx clodex-node get sessions   # the saved context is ready
 ```
 
-No `--subnets` / `--security-group`? They're **auto-detected from the account's
-default VPC** — the common first-run case, no console archaeology. When either
-flag is omitted, `clodexctl` resolves it read-only (`aws ec2 describe-vpcs`
-filtered to the default VPC, then its `default-for-az` subnets / `default`
-security group) and prints exactly what it detected before deploying. It never
+No `--subnets` / `--security-group`? On a first deploy (no stack of that name
+yet) they're **auto-detected from the account's default VPC** — the common
+first-run case, no console archaeology. A missing one is resolved read-only
+(`aws ec2 describe-vpcs` filtered to the default VPC, then its `default-for-az`
+subnets / `default` security group) and printed before deploying. It never
 guesses among non-default VPCs — no default VPC in the region and it stops,
 telling you to pass both flags explicitly. Because auto-detected default-VPC
-subnets are public, `--assign-public-ip` defaults to `ENABLED` in that case (the
-task needs egress to pull its image; DISABLED there would hang the pull). If the
-detected default SG has any inbound rules, it prints a loud WARNING (the node
-needs no inbound) but proceeds. An **explicit flag always wins** — pass
+subnets are public, `--assign-public-ip` defaults to `ENABLED` when the subnets
+were detected and the flag is not typed (the task needs egress to pull its
+image; DISABLED there would hang the pull). If the detected default SG has any
+inbound rules, it prints a loud WARNING (the node needs no inbound) but
+proceeds. An **explicit flag always wins** — pass
 `--subnets`/`--security-group`/`--assign-public-ip` for private subnets or a
 locked-down SG, and no detection runs for the flag you gave.
+
+A re-run over a stack that already exists detects nothing and applies no
+default: each of `--cluster`, `--persistent`, `--subnets`, `--security-group`
+and `--assign-public-ip` that you do not type takes the value the stack reports.
+`--subnets` typed alone keeps the stack's public-address setting and implies
+nothing.
 
 What it does, and the discipline it keeps:
 
 - **`aws cloudformation deploy`** creates OR idempotently updates the stack
-  (`--no-fail-on-empty-changeset`), so a re-run is the update path. `ClusterName`
+  (`--no-fail-on-empty-changeset`), so a re-run is the update path. Unless all
+  five of `--cluster`, `--persistent`, `--subnets`, `--security-group` and
+  `--assign-public-ip` are typed, it first reads the stack with
+  `aws cloudformation describe-stacks`, before any detection and on `--dry-run`
+  too. Over an existing stack, each of the five not typed keeps the stack's
+  value and prints `stack: <ParameterName> <value> [kept from the stack]`; a
+  found stack also prints `note: if this update replaces the task, the node
+  starts without its sessions and local state, because the stack has no volume`.
+  A stack that does not report one of the five not typed (an empty value, or a
+  `Persistent` that is neither `true` nor `false`) stops the run before anything
+  changes, naming each missing parameter with its flag: pass each one with the
+  value the stack should have. A read that fails for any reason other than
+  "this stack does not exist" stops the run too. On a first deploy `ClusterName`
   defaults to the stack name (two stacks never collide on the template's
   `clodex` default). Pass any template parameter through with `--param KEY=VALUE`
   (e.g. `--param Cpu=2048 --param Memory=8192`), and networking with
   `--assign-public-ip`, `--subnets`, `--security-group`. When the same key
   appears twice (e.g. your `--param ClusterName=x` after the verb's own
-  default), CloudFormation's last-value-wins ordering applies — your `--param`
-  trails the verb-emitted keys, so it wins.
+  value), CloudFormation's last-value-wins ordering applies — your `--param`
+  trails the verb-emitted keys, so it wins. A `--param` key among the five gets
+  no kept line and is left out of the `kept` list, and it does not count as the
+  typed flag: a value the stack does not report still stops the run.
 - **No secret value ever rides argv.** The wire token is the stack's — read
   into memory for the context entry only, never printed, never rotated on a
   re-run. `--token-file` (or `CLODEX_CLAUDE_TOKEN_FILE`) rides `file://` into
@@ -79,12 +100,16 @@ What it does, and the discipline it keeps:
 - **The saved context knows the web port.** The entry pins `webPort: 8080` (the
   image's fixed web-GUI port), so `clodexctl web <ctx>` tunnels to the right
   place — the SSM tunnel reaches any in-task port.
-- **`--persistent` (default `true`)** adds the self-healing ECS Service and
+- **`--persistent` (default `true` on a first deploy; an existing stack's value
+  is kept unless the flag is typed)** adds the self-healing ECS Service and
   verifies the node end-to-end over the real SSM tunnel. `--persistent false` is
   the disposable, infra-only shape: it prints the `run-task` command and skips
   verify (nothing is running yet).
 - **`--dry-run`** prints every `aws` argv (with a `file://` placeholder for the
-  token) and runs nothing; **`-o json`** emits one NDJSON object per step.
+  token), deploys nothing and writes nothing; it still makes the read-only calls
+  (the stack read, the default-VPC detection on a first deploy, the region
+  lookup). **`-o json`** emits one NDJSON object per step, and the dry-run event
+  holds a `kept` list of the kept parameter names.
 
 The manual walkthrough below is the same stack spelled out by hand — the
 review-posture alternative, and the reference for what the one command
