@@ -455,7 +455,7 @@ function fakeAws(rec, {
   // --wait: a queue of statuses to return in sequence for successive describe-stacks
   // (after delete-stack). 'GONE' models the stack having disappeared (aws throws).
   waitStatuses = null,
-  readError = null, waitError = null,
+  readError = null, waitError = null, waitAnswer = null,
 } = {}) {
   rec.calls = [];
   let deleteRequested = false;
@@ -468,6 +468,7 @@ function fakeAws(rec, {
       const fail = (text) => { const e = new Error('aws failed'); e.stderr = text; throw e; };
       if (!deleteRequested && readError) fail(readError);
       if (deleteRequested && waitError) fail(waitError);
+      if (deleteRequested && waitAnswer !== null) return { stdout: waitAnswer };
       if (deleteRequested && waitStatuses) {
         const s = waitStatuses[Math.min(waitIdx++, waitStatuses.length - 1)];
         if (s === 'GONE') fail(`ValidationError: Stack with id ${asked} does not exist`);
@@ -537,6 +538,26 @@ test('undeploy fargate --wait: an unrelated ValidationError is not a finished de
   assert.strictEqual(r.code, EXIT.SERVER);
   assert.doesNotMatch(r.stdout, /stack deleted/);
 });
+
+for (const [title, waitAnswer] of [
+  ['undeploy fargate --wait: an empty stack list is not a finished deletion', '{"Stacks":[]}'],
+  ['undeploy fargate --wait: an empty answer is not a finished deletion', ''],
+  ['undeploy fargate --wait: an unreadable answer is not a finished deletion', 'not json'],
+]) {
+  test(title, async () => {
+    const rec = {};
+    const contextsFile = tmpCtxFile({ current: 'clodex-node', contexts: {
+      'clodex-node': { ssm: { ecs: 'clodex-node/clodex-node-node', region: 'us-west-2' }, webPort: 8080, token: 'W' },
+    } });
+    const r = await cli(['undeploy', 'node', 'clodex-node', '--fargate', '--force', '--wait'], {
+      execFn: fakeAws(rec, { waitAnswer }), contextsFile, sleepFn: async () => {},
+    });
+    assert.ok(readAfterDelete(rec.calls), 'ENTER: the empty read was made after delete-stack');
+    assert.strictEqual(r.code, EXIT.SERVER);
+    assert.doesNotMatch(r.stdout, /stack deleted/);
+    assert.ok(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts['clodex-node']);
+  });
+}
 
 test('undeploy fargate --dry-run: previews + prints every argv, nothing destructive runs', async () => {
   const rec = {};

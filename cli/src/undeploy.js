@@ -352,7 +352,8 @@ async function waitForStackDeletion({ stackName, region, profile, execFn, io }) 
       if (e instanceof CliError && D.stackMissing(e.message, stackName)) return;
       throw e;
     }
-    if (!stack || stack.StackStatus === 'DELETE_COMPLETE') return;
+    if (!stack) throw new CliError(EXIT.SERVER, `stack "${stackName}" status read returned no stack — deletion is not confirmed`);
+    if (stack.StackStatus === 'DELETE_COMPLETE') return;
     if (stack.StackStatus === 'DELETE_FAILED') {
       throw new CliError(EXIT.SERVER, `stack "${stackName}" delete FAILED: ${stack.StackStatusReason || '(no reason given)'} — resources may remain; inspect in the console`);
     }
