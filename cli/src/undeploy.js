@@ -238,7 +238,7 @@ async function undeployFargate({ printer, flags, args, io, ctxName = null, dep =
     const out = await D.runAws(execFn, describeStacksArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
     stack = parseStacks(out)[0] || null;
   } catch (e) {
-    if (e instanceof CliError && /does not exist|ValidationError/i.test(e.message)) {
+    if (e instanceof CliError && D.stackMissing(e.message, stackName)) {
       throw new CliError(EXIT.USAGE, `stack "${stackName}" not found in ${region || 'the default region'} — is the region right? (deploy pins the region into the ctx; try --region)`);
     }
     throw e;
@@ -349,7 +349,7 @@ async function waitForStackDeletion({ stackName, region, profile, execFn, io }) 
       stack = parseStacks(out)[0] || null;
     } catch (e) {
       // The stack is gone once describe-stacks can no longer find it → success.
-      if (e instanceof CliError && /does not exist|ValidationError/i.test(e.message)) return;
+      if (e instanceof CliError && D.stackMissing(e.message, stackName)) return;
       throw e;
     }
     if (!stack || stack.StackStatus === 'DELETE_COMPLETE') return;
