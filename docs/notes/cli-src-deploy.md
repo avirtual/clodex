@@ -38,7 +38,7 @@ Over an existing stack, `ClusterName`, `Persistent`, `SubnetIds`, `SecurityGroup
 
 ## stackMissing
 
-The sentence has to name the stack: a login failure's text also holds "does not exist", and unrelated failures carry `ValidationError`. `waitForStackDeletion` must count nothing else as deleted, because the context is removed right after it.
+The sentence has to name the stack: a login failure's text also holds "does not exist", and unrelated failures carry `ValidationError`. `waitForStackDeletion` ends as deleted on exactly two things, a status of `DELETE_COMPLETE` and the failure that names the stack as missing; a read with no stack in it stops the run, because the context is removed right after the wait.
 
 ## fargatePollHello
 
