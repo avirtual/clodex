@@ -2429,6 +2429,10 @@ function stackReports(param, value) {
   return param !== 'Persistent' || value === 'true' || value === 'false';
 }
 
+function stackMissing(message, stackName) {
+  return message.includes(`Stack with id ${stackName} does not exist`);
+}
+
 async function carryStackParams({ stackName, region, profile, flags, execFn, prior = null } = {}) {
   const values = {};
   for (const [param, flag] of FARGATE_CARRIED) if (flags[flag] != null) values[param] = String(flags[flag]);
@@ -2441,7 +2445,7 @@ async function carryStackParams({ stackName, region, profile, flags, execFn, pri
     try {
       raw = await runAws(execFn, stackDescribeArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
     } catch (e) {
-      if (e.message.includes(`Stack with id ${stackName} does not exist`)) return { values, kept: [], stackFound: false };
+      if (stackMissing(e.message, stackName)) return { values, kept: [], stackFound: false };
       throw new CliError(e.exitCode, `could not read the stack "${stackName}" — nothing was changed: ${e.message}`);
     }
     if (stackStatus(raw) === 'REVIEW_IN_PROGRESS') return { values, kept: [], stackFound: false };
@@ -2767,5 +2771,5 @@ module.exports = {
   fargateTemplatePath, parseBoolFlag, fargateParamOverrides, fargateDeployArgs, callerIdentityArgs, fargateConfigureGetRegionArgs,
   fargatePutOauthArgs, fargateGetWireTokenArgs, fargateStackOutputsArgs, parseStackOutputs, fargatePollHello, deployFargateVerb,
   fargateDescribeVpcsArgs, fargateDescribeSubnetsArgs, fargateDescribeSgArgs, fargateSgInboundWarning, fargateDetectNetwork,
-  stackDescribeArgs, stackParams, carryStackParams,
+  stackDescribeArgs, stackParams, stackMissing, carryStackParams,
 };

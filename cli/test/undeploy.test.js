@@ -455,6 +455,7 @@ function fakeAws(rec, {
   // --wait: a queue of statuses to return in sequence for successive describe-stacks
   // (after delete-stack). 'GONE' models the stack having disappeared (aws throws).
   waitStatuses = null,
+  readError = null, waitError = null,
 } = {}) {
   rec.calls = [];
   let deleteRequested = false;
@@ -463,12 +464,16 @@ function fakeAws(rec, {
     rec.calls.push([cmd, ...args]);
     const j = cmd + ' ' + args.join(' ');
     if (j.includes('cloudformation describe-stacks')) {
+      const asked = args[args.indexOf('--stack-name') + 1];
+      const fail = (text) => { const e = new Error('aws failed'); e.stderr = text; throw e; };
+      if (!deleteRequested && readError) fail(readError);
+      if (deleteRequested && waitError) fail(waitError);
       if (deleteRequested && waitStatuses) {
         const s = waitStatuses[Math.min(waitIdx++, waitStatuses.length - 1)];
-        if (s === 'GONE') { const e = new Error('Stack with id does not exist'); e.stderr = 'ValidationError: Stack with id s does not exist'; throw e; }
+        if (s === 'GONE') fail(`ValidationError: Stack with id ${asked} does not exist`);
         return { stdout: JSON.stringify({ Stacks: [{ StackName: 's', StackStatus: s, StackStatusReason: s === 'DELETE_FAILED' ? 'a resource is stuck' : undefined }] }) };
       }
-      if (notFound) { const e = new Error('does not exist'); e.stderr = 'ValidationError: Stack with id s does not exist'; throw e; }
+      if (notFound) fail(`ValidationError: Stack with id ${asked} does not exist`);
       return { stdout: JSON.stringify({ Stacks: [{ StackName: 's', StackStatus: status,
         Parameters: clusterParam ? [{ ParameterKey: 'ClusterName', ParameterValue: clusterParam }] : [] }] }) };
     }
@@ -487,6 +492,50 @@ test('undeploy fargate: not found → USAGE with region hint', async () => {
   assert.strictEqual(r.code, EXIT.USAGE);
   assert.match(r.stderr, /stack "clodex-node" not found in us-west-2/);
   assert.match(r.stderr, /region/);
+});
+
+for (const [title, readError] of [
+  ['undeploy fargate: a login token that does not exist is not a missing stack', 'Token for made-up-profile does not exist'],
+  ['undeploy fargate: a not-found answer about another stack is not a missing stack', 'ValidationError: Stack with id another-stack does not exist'],
+]) {
+  test(title, async () => {
+    const rec = {};
+    const r = await cli(['undeploy', 'node', 'clodex-node', '--fargate', '--region', 'us-west-2', '--force'], { execFn: fakeAws(rec, { readError }) });
+    assert.ok(rec.calls.some((c) => c.join(' ').includes('describe-stacks')), 'ENTER: the failing read was made');
+    assert.strictEqual(r.code, EXIT.SERVER);
+    assert.doesNotMatch(r.stderr, /not found/);
+    assert.ok(!rec.calls.some((c) => c.join(' ').includes('delete-stack')));
+  });
+}
+
+const readAfterDelete = (calls) => {
+  const joined = calls.map((c) => c.join(' '));
+  const del = joined.findIndex((c) => c.includes('delete-stack'));
+  return del >= 0 && joined.slice(del + 1).some((c) => c.includes('describe-stacks'));
+};
+
+test('undeploy fargate --wait: a login token that does not exist keeps the context', async () => {
+  const rec = {};
+  const contextsFile = tmpCtxFile({ current: 'clodex-node', contexts: {
+    'clodex-node': { ssm: { ecs: 'clodex-node/clodex-node-node', region: 'us-west-2' }, webPort: 8080, token: 'W' },
+  } });
+  const r = await cli(['undeploy', 'node', 'clodex-node', '--fargate', '--force', '--wait'], {
+    execFn: fakeAws(rec, { waitError: 'Token for made-up-profile does not exist' }), contextsFile, sleepFn: async () => {},
+  });
+  assert.ok(readAfterDelete(rec.calls), 'ENTER: the failing read was made after delete-stack');
+  assert.strictEqual(r.code, EXIT.SERVER);
+  assert.doesNotMatch(r.stdout, /stack deleted/);
+  assert.ok(JSON.parse(fs.readFileSync(contextsFile, 'utf8')).contexts['clodex-node']);
+});
+
+test('undeploy fargate --wait: an unrelated ValidationError is not a finished deletion', async () => {
+  const rec = {};
+  const r = await cli(['undeploy', 'node', 'clodex-node', '--fargate', '--region', 'us-west-2', '--force', '--wait'], {
+    execFn: fakeAws(rec, { waitError: 'ValidationError: 1 validation error detected' }), sleepFn: async () => {},
+  });
+  assert.ok(readAfterDelete(rec.calls), 'ENTER: the failing read was made after delete-stack');
+  assert.strictEqual(r.code, EXIT.SERVER);
+  assert.doesNotMatch(r.stdout, /stack deleted/);
 });
 
 test('undeploy fargate --dry-run: previews + prints every argv, nothing destructive runs', async () => {

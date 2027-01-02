@@ -378,7 +378,7 @@ async function planFargate({ ctxName, entry, dep, flags, io, printer, execFn, lo
   try {
     raw = await D.runAws(execFn, D.stackDescribeArgs({ stackName, region, profile }), 'cloudformation describe-stacks', EXIT.SERVER);
   } catch (e) {
-    if (e instanceof CliError && /does not exist|ValidationError/i.test(e.message)) {
+    if (e instanceof CliError && D.stackMissing(e.message, stackName)) {
       throw new CliError(EXIT.USAGE, `stack "${stackName}" does not exist in ${region || 'the default region'} — upgrade moves an existing deployment, it does not create one. Create it with: clodexctl deploy node ${stackName} --fargate${region ? ` --region ${region}` : ''}`);
     }
     throw e;

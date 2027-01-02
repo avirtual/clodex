@@ -36,6 +36,10 @@ With `CLODEX_DEPLOY_NO_ENROLL` set, `deployHelmVerb` and `deployFargateVerb` sav
 
 Over an existing stack, `ClusterName`, `Persistent`, `SubnetIds`, `SecurityGroupId` and `AssignPublicIp` come from the stack unless their flag is typed. Only the not-found sentence that names the stack, or a stack in `REVIEW_IN_PROGRESS` in the function's own read, opens the defaults and the detection; any other failure stops before a change. A name given as a `--param` key is not listed as kept, because the later override wins. The values are sent again rather than left out for CloudFormation to reuse, because the verb needs the cluster for the context record and the persistence for the verify step.
 
+## stackMissing
+
+The sentence has to name the stack: a login failure's text also holds "does not exist", and unrelated failures carry `ValidationError`. `waitForStackDeletion` must count nothing else as deleted, because the context is removed right after it.
+
 ## fargatePollHello
 
 `stopOnRefusal` is passed only under that switch. A task that is not up yet fails without an HTTP status, so a 401 there comes from a node that answers, and waiting does not change it.

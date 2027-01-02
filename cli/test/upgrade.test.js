@@ -465,13 +465,16 @@ test('a STORED flavor always beats the transport: a kubectl node recorded as "no
 
 // ── fargate: the silent-success defect ───────────────────────────────────────
 
-function fakeAws(rec, { exists = true, params = {}, secretFails = 0, secretEmpty = false } = {}) {
+function fakeAws(rec, { exists = true, params = {}, secretFails = 0, secretEmpty = false, readError = null } = {}) {
   rec.calls = [];
   return async (cmd, args) => {
     rec.calls.push([cmd, ...args]);
     const j = args.join(' ');
     if (j.includes('describe-stacks')) {
-      if (!exists) { const e = new Error('aws failed'); e.stderr = 'An error occurred (ValidationError): Stack with id nope does not exist'; throw e; }
+      const asked = args[args.indexOf('--stack-name') + 1];
+      const fail = (text) => { const e = new Error('aws failed'); e.stderr = text; throw e; };
+      if (readError) fail(readError);
+      if (!exists) fail(`An error occurred (ValidationError): Stack with id ${asked} does not exist`);
       if (j.includes('Stacks[0].Outputs')) return { stdout: '[]' };
       return { stdout: JSON.stringify({ Stacks: [{ StackStatus: 'CREATE_COMPLETE', Parameters: Object.entries(params).map(([k, v]) => ({ ParameterKey: k, ParameterValue: v })) }] }) };
     }
@@ -552,6 +555,23 @@ test('fargate: refuses to CREATE a stack that does not exist', async () => {
   assert.match(stderr, /clodexctl deploy node clodex-node --fargate --region us-west-2/);
   assert.ok(!rec.deployArgs, 'cloudformation deploy must never have run');
 });
+
+for (const [title, readError] of [
+  ['fargate: a login token that does not exist is not a missing stack', 'Token for made-up-profile does not exist'],
+  ['fargate: a not-found answer about another stack is not a missing stack', 'ValidationError: Stack with id another-stack does not exist'],
+]) {
+  test(title, async () => {
+    const rec = {};
+    const { code, stderr } = await cli(['upgrade', 'node', 'clodex-node'], {
+      contextsFile: tmpCtxFile(FARGATE_CTX()), execFn: fakeAws(rec, { readError }),
+      probeVersion: reports('4.5.0'), sleepFn: async () => {},
+    });
+    assert.ok(rec.calls.some((c) => c.join(' ').includes('describe-stacks')), 'ENTER: the failing read was made');
+    assert.strictEqual(code, EXIT.SERVER);
+    assert.doesNotMatch(stderr, /upgrade moves an existing deployment/);
+    assert.ok(!rec.calls.some((c) => c.join(' ').includes('cloudformation deploy')));
+  });
+}
 
 test('fargate: the live stack\'s networking is carried forward, not silently re-detected', async () => {
   // fargateParamOverrides ALWAYS emits ClusterName and Persistent, and the
