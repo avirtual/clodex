@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.328.13 — 2027-01-02
+
 - Proxy: the bundled wirescope is v0.6.93. The proxy no longer parses an account's whole Claude config file (`.claude.json`) each time it needs the account, which Clodex's regular status check asks of it. It now reads the account from a file once, and again only when the file's modification time, size or inode changes. Before, on a machine where those files had grown to about 40 MB, the proxy was measured blocked for up to 1.6 seconds at a time, about a third of a 40-second window, which stalls every agent's stream, and its memory reached 4.8 GB. The fix takes effect when Clodex is restarted.
 
 ## 5.328.12 — 2027-01-02
